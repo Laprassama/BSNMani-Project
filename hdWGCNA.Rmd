@@ -1,0 +1,1112 @@
+```{r}
+# single-cell analysis package
+library(Seurat)
+
+# plotting and data science packages
+library(tidyverse)
+library(cowplot)
+library(patchwork)
+
+# co-expression network analysis packages:
+library(WGCNA)
+library(hdWGCNA)
+
+# enable parallel processing for network analysis (optional)
+enableWGCNAThreads(nThreads = 8)
+
+# using the cowplot theme for ggplot
+theme_set(theme_cowplot())
+
+# set random seed for reproducibility
+set.seed(12345)
+```
+
+
+```{r}
+library(Seurat)
+library(hdWGCNA)
+library(tidyverse)
+
+# === Step 1: 读取数据 ===
+expr_path <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix/BaselTMA_SP41_2_X2Y8.csv"
+spatial_path <- "C:/Users/17790/Desktop/BSNMANi/BC/spatial data/BaselTMA_SP41_2_X2Y8.csv"
+
+expr <- read.csv(expr_path, row.names = 1, check.names = FALSE)
+expr <- t(expr)  # 转置为 gene × cell
+
+spatial <- read.csv(spatial_path, row.names = 1)
+spatial <- spatial[colnames(expr), ]  # 确保行顺序一致
+
+# === Step 2: 构建 Seurat 对象并添加空间信息 ===
+seurat_obj <- CreateSeuratObject(counts = expr)
+seurat_obj@meta.data$x <- spatial$X
+seurat_obj@meta.data$y <- spatial$Y
+seurat_obj@meta.data$spatial_cluster <- spatial$cluster
+
+# === Step 3: Normalize + PCA ===
+seurat_obj <- NormalizeData(seurat_obj)
+seurat_obj <- FindVariableFeatures(seurat_obj, selection.method = "vst", nfeatures = 2000)
+seurat_obj <- ScaleData(seurat_obj)
+seurat_obj <- RunPCA(seurat_obj, npcs = 30, verbose = FALSE)
+
+# === Step 4: 设置 hdWGCNA（即使 gene_select = "all"，也需要手动指定）===
+seurat_obj <- SetupForWGCNA(
+  seurat_obj,
+  assay = "RNA",
+  gene_select = "all",
+  wgcna_name = "BaseTMA_SP41_2_X2Y8"
+)
+
+# === 手动强制加入所有基因（关键）===
+seurat_obj@misc$WGCNA[[seurat_obj@misc$active_wgcna]]$gene_selection <- rownames(seurat_obj)
+
+# === Step 4.5: 剔除标准差为 0 的基因，防止相关性为 NA ===
+expr_mat <- GetAssayData(seurat_obj, assay = "RNA", slot = "data")
+sel_genes <- rownames(seurat_obj)
+gene_sd <- apply(expr_mat[sel_genes, ], 1, sd)
+valid_genes <- sel_genes[gene_sd > 0]
+
+# 更新 gene_selection 为有效基因
+seurat_obj@misc$WGCNA[[seurat_obj@misc$active_wgcna]]$gene_selection <- valid_genes
+
+# === Step 5: 手动评估 softPower（使用 WGCNA）===
+# library(WGCNA)
+
+expr_mat_sub <- expr_mat[valid_genes, ]
+datExpr <- t(as.matrix(expr_mat_sub))  # 转置为样本 × 基因
+
+sft_out <- pickSoftThreshold(datExpr, powerVector = 1:20, networkType = "signed")
+
+# 可视化 soft threshold 拟合度
+plot(sft_out$fitIndices[,1], -sign(sft_out$fitIndices[,3]) * sft_out$fitIndices[,2],
+     xlab = "Soft Threshold (power)",
+     ylab = "Scale Free Topology Model Fit, signed R^2", type = "b",
+     main = "Scale independence")
+abline(h = 0.8, col = "red")
+
+# ✅ 设置 soft_power（你根据图中选择，手动改）
+soft_power <- 6
+
+# === Step 6: 重新构建 WGCNA assay，并运行网络 ===
+seurat_obj[["WGCNA"]] <- CreateAssayObject(counts = expr_mat_sub)
+DefaultAssay(seurat_obj) <- "WGCNA"
+
+# 运行共表达网络构建
+seurat_obj <- ConstructNetwork(
+  seurat_obj,
+  soft_power = soft_power,
+  merge_modules = TRUE,
+  min_module_size = 3,
+  checkMinModuleSize = FALSE
+)
+
+# === Step 7: 可视化模块结构 ===
+PlotDendrogram(seurat_obj)
+PlotModuleEmbedding(seurat_obj)
+
+# === Step 8: 提取并保存基因共表达相似性矩阵 ===
+tom_mat <- GetTOMMatrix(seurat_obj)
+saveRDS(tom_mat, file = "C:/Users/17790/Desktop/BaselTMA_SP41_2_X2Y8_hdWGCNA_TOM.rds")
+
+```
+
+
+```{r}
+# 加载 .RData 文件
+load("C:/Users/17790/Desktop/BSNMANi/Merfish dataset/finale_data_for_SPACEX.RData")
+
+# 查看加载进来的所有对象
+ls()
+```
+
+
+```{r}
+library(Seurat)
+library(hdWGCNA)
+library(tidyverse)
+
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/hdWGCNA/Merfish_output"
+dir.create(output_dir, showWarnings = FALSE)
+
+sample_ids <- names(express_matrix)
+length(sample_ids)  # 应为 26
+
+```
+
+```{r}
+for (sid in sample_ids) {
+  cat("/n🔄 Processing:", sid, "/n")
+
+  # Step 1: 提取表达矩阵和空间位置
+  expr <- as.data.frame(express_matrix[[sid]])
+  spat <- cell_loc[[sid]]
+
+  # Step 2: 设置合法唯一的 rownames 和 colnames
+  spot_ids <- paste0("spot_", seq_len(nrow(expr)))
+  rownames(expr) <- spot_ids
+  colnames(expr) <- make.unique(colnames(expr))
+  expr <- as.matrix(expr)
+
+  # Step 3: 构建 Seurat 对象，并手动设置 colnames
+  seurat_obj <- tryCatch({
+    obj <- CreateSeuratObject(counts = t(expr))
+    colnames(obj) <- spot_ids  # 👈 关键：手动设置spot名
+    obj
+  }, error = function(e) {
+    cat("❌ CreateSeuratObject failed for", sid, ":", e$message, "/n")
+    return(NULL)
+  })
+  if (is.null(seurat_obj)) next
+
+  # Step 4: 设置 meta.data，确保行名和 Seurat 对象一致
+  spat <- as.data.frame(spat)[spot_ids, , drop = FALSE]
+  colnames(spat)[2:3] <- c("imagerow", "imagecol")
+  rownames(spat) <- spot_ids
+  seurat_obj@meta.data <- spat
+
+  # Step 5: 正常 Seurat 预处理
+  seurat_obj <- NormalizeData(seurat_obj)
+  seurat_obj <- FindVariableFeatures(seurat_obj)
+  seurat_obj <- ScaleData(seurat_obj)
+  seurat_obj <- RunPCA(seurat_obj)
+
+  # Step 6: hdWGCNA 设置 + smoothing
+  seurat_obj <- SetupForWGCNA(
+    seurat_obj,
+    gene_select = "fraction",
+    fraction = 1,
+    soft_power = 6,          # ❌ 移除
+    wgcna_name = sid,        # ✅ 保留
+    set_datExpr = TRUE       # ❌ 移除
+  )
+
+  seurat_obj <- SmoothEigengenes(
+    seurat_obj,
+    spatial.location.col = c("imagecol", "imagerow"),
+    gaussian_sd = 20,
+    min_spots_under_gaussian = 10
+  )
+
+  # Step 7: 计算并保存 smoothed correlation matrix
+  smoothed <- GetSmoothedData(seurat_obj)
+  cor_mat <- cor(t(smoothed))  # gene × gene
+
+  saveRDS(cor_mat, file = file.path(output_dir, paste0("smoothed_corr_", sid, ".RDS")))
+}
+```
+
+
+```{r}
+expr <- express_matrix[["H20.33.035"]]
+expr <- as.matrix(expr)
+
+# 检查原始 spot 名
+spot_names <- rownames(expr)
+length(spot_names)
+length(unique(spot_names))
+anyDuplicated(spot_names)
+
+expr <- express_matrix[["H20.33.035"]]
+expr <- as.matrix(expr)
+
+# 重新设置 rownames，确保合法唯一
+rownames(expr) <- paste0("spot_", seq_len(nrow(expr)))
+colnames(expr) <- make.unique(colnames(expr))
+
+seurat_obj <- CreateSeuratObject(counts = t(expr))
+seurat_obj <- NormalizeData(seurat_obj)  # 看这一步是否成功
+
+```
+```{r}
+# expr <- express_matrix[[sid]]
+# expr <- as.data.frame(expr)
+# rownames(expr) <- paste0("spot_", seq_len(nrow(expr)))
+# colnames(expr) <- make.unique(colnames(expr))
+# expr <- as.matrix(expr)
+# 
+# print(dim(expr))          # Should be [#spot, #genes]
+# print(length(unique(rownames(expr))))  # Should = nrow(expr)
+# print(length(unique(colnames(expr))))  # Should = ncol(expr)
+# 
+# seurat_obj <- CreateSeuratObject(counts = t(expr))  # Should succeed now
+# expr <- as.data.frame(express_matrix[["H20.33.035"]])
+# rownames(expr) <- paste0("spot_", seq_len(nrow(expr)))
+# colnames(expr) <- make.unique(colnames(expr))
+# expr <- as.matrix(expr)
+# dim(expr)
+# anyDuplicated(rownames(expr))
+# anyDuplicated(colnames(expr))
+print(head(colnames(seurat_obj)))         # spot names from t(expr)
+print(head(rownames(seurat_obj@meta.data)))  # from spat
+
+
+```
+
+```{r}
+for (sid in sample_ids) {
+  cat("/n🔄 Processing:", sid, "/n")
+
+  # Step 1: 清理表达矩阵
+  expr <- as.data.frame(express_matrix[[sid]])
+  rownames(expr) <- paste0("spot_", seq_len(nrow(expr)))
+  colnames(expr) <- make.unique(colnames(expr))
+  expr <- as.matrix(expr)
+
+  spot_ids <- rownames(expr)
+
+  # Step 2: 构建 Seurat 对象 + 手动设置 colnames
+  seurat_obj <- tryCatch({
+    obj <- CreateSeuratObject(counts = t(expr))
+    colnames(obj) <- spot_ids
+    obj
+  }, error = function(e) {
+    cat("❌ CreateSeuratObject failed for", sid, ":", e$message, "/n")
+    return(NULL)
+  })
+  if (is.null(seurat_obj)) next
+
+  # Step 3: 处理空间坐标
+  spat <- as.data.frame(cell_loc[[sid]])[spot_ids, , drop = FALSE]
+  colnames(spat)[2:3] <- c("imagerow", "imagecol")
+  rownames(spat) <- spot_ids
+  seurat_obj@meta.data <- spat
+
+  # Step 4: Seurat标准预处理
+  seurat_obj <- NormalizeData(seurat_obj)
+  seurat_obj <- FindVariableFeatures(seurat_obj)
+  seurat_obj <- ScaleData(seurat_obj)
+  seurat_obj <- RunPCA(seurat_obj)
+
+  # Step 5: hdWGCNA 设置（v0.4.6 兼容 ✅）
+  seurat_obj <- SetupForWGCNA(
+    seurat_obj,
+    gene_select = "all",
+    gene_list = valid_genes,
+    # soft_power = 6,
+    # set_datExpr = TRUE,
+    wgcna_name = sid
+  )
+
+  # Step 6: 提取表达数据（spot × gene 格式）
+  expr_data <- GetAssayData(seurat_obj, assay = "RNA", slot = "scale.data")
+  expr_data <- as.matrix(t(expr_data))  # 转置成 spot × gene
+  
+  # Step 7: 计算 gene × gene Pearson correlation
+  cor_mat <- cor(expr_data)
+  
+  # Step 8: 保存输出
+  saveRDS(cor_mat, file = file.path(output_dir, paste0("raw_corr_", sid, ".RDS")))
+
+}
+```
+
+
+```{r}
+library(tools)
+
+# ✅ 请使用你真实用户名的路径
+input_dir <- "C:/Users/17790/Desktop/BSNMANi/hdWGCNA/Merfish_output"
+output_file <- file.path(input_dir, "raw_corr_merged_list.RDS")
+
+# ✅ 加入 ignore.case=TRUE 避免 .RDS 识别失败
+rds_files <- list.files(
+  input_dir,
+  pattern = "^raw_corr_.*//.RDS$",
+  full.names = TRUE,
+  ignore.case = TRUE
+)
+
+cat("📁 找到 RDS 文件数:", length(rds_files), "/n")
+
+# 初始化空 list
+merged_list <- list()
+
+# 遍历读取并重命名
+for (file in rds_files) {
+  sample_name <- file_path_sans_ext(basename(file)) |> sub("^raw_corr_", "", x = _)
+  merged_list[[sample_name]] <- readRDS(file)
+}
+
+cat("📦 成功加载", length(merged_list), "个样本/n")
+
+# 保存
+saveRDS(merged_list, file = output_file)
+cat("✅ 已保存到:", output_file, "/n")
+
+```
+```{r}
+# 加载库
+library(pheatmap)
+
+# 读取相关性矩阵
+corr_path <- "C:/Users/17790/Desktop/BSNMANi/hdWGCNA/Merfish_output/raw_corr_H20.33.012.RDS"
+corr_mat <- readRDS(corr_path)
+
+# 确保是矩阵（有时候读进来是 data.frame）
+corr_mat <- as.matrix(corr_mat)
+
+# 设置颜色
+color_palette <- colorRampPalette(c("blue", "white", "red"))(100)
+
+# 绘图
+pheatmap(
+  mat = corr_mat,
+  color = color_palette,
+  breaks = seq(-1.5, 1.5, length.out = 101),
+  cluster_rows = FALSE,    # 不聚类
+  cluster_cols = FALSE,
+  show_rownames = TRUE,
+  show_colnames = TRUE,
+  fontsize = 6,            # 防止文字重叠
+  main = "raw_corr_H20.33.012"
+)
+
+```
+
+
+```{r}
+########################
+## 开始进行patient ID 匹配
+########################
+library(DescTools)
+rm(list = ls())
+
+baseline = readRDS("C:/Users/17790/Desktop/BSNMANi/heatmap/WGCNA_transformed_merFISH.RDS")
+patient_ID_Baseline = names(readRDS("C:/Users/17790/Desktop/BSNMANi/heatmap/spatial_locs_merFISH.RDS"))
+names(baseline) = patient_ID_Baseline
+
+SpaceX_res = readRDS("C:/Users/17790/Desktop/BSNMANi/heatmap/SpaceX_res_combine_3celltype_update.RDS")
+#SpaceX_res = spaceX_combine_list
+#########
+## 注意H20.33.002病人只存在于baseline中不存在于SpaceX结果中
+## 故将其去除
+#########
+baseline_temp = baseline[names(baseline) != "H20.33.002"]
+
+## 将baseline去除以显整洁
+rm(baseline)
+
+## 对SpaceX结果的病人ID顺序重新排列
+SpaceX_res = SpaceX_res[names(baseline_temp)]
+
+
+
+####################
+## 对比图绘制
+## 将baseline shared-network 3celltypes 这五个图都画在一张画布中进行对比
+####################
+
+## 加载shared-network
+shared_network = readRDS("C:/Users/17790/Desktop/BSNMANi/heatmap/combined_list.RDS")
+shared_network = shared_network[names(baseline_temp)]  # 对病人ID按顺序进行重新排列
+
+# setwd("D://Research_project//For Test//SPACEX//JustForTest//plots_for_comparison//all_5_plot_comparison_update")
+for (i in 1:26){
+print(i)
+patient_name = names(baseline_temp)[i]
+print(paste0("we are dealing with:",patient_name))
+
+base_temp = baseline_temp[[i]]
+astrocyte_temp = SpaceX_res[[i]]$"astrocyte"
+Pvalb_temp = SpaceX_res[[i]]$"Pvalb"
+IT_temp = SpaceX_res[[i]]$"L2/3 IT"
+shared_temp = shared_network[[i]]
+diag(shared_temp) = 0
+shared_temp = FisherZ(shared_temp)
+
+colnames(astrocyte_temp) = colnames(base_temp)
+rownames(astrocyte_temp) = rownames(base_temp)
+colnames(Pvalb_temp) = colnames(base_temp)
+rownames(Pvalb_temp) = rownames(base_temp)
+colnames(IT_temp) = colnames(base_temp)
+rownames(IT_temp) = rownames(base_temp)
+colnames(shared_temp) = colnames(base_temp)
+rownames(shared_temp) = rownames(base_temp)
+shared_temp = as.matrix(shared_temp)
+## begin to draw comparison heatmap 
+library(pheatmap)
+library(gridExtra)
+# 统一颜色范围（设定为两个矩阵的全局最小最大值）
+global_min <- min(c(base_temp, astrocyte_temp, Pvalb_temp, IT_temp, shared_temp))
+global_max <- max(c(base_temp, astrocyte_temp, Pvalb_temp, IT_temp, shared_temp))
+breaks <- seq(global_min, global_max, length.out = 100)
+colors <- colorRampPalette(c("blue", "white", "red"))(99)
+# 画第一个矩阵热图
+# 第1次绘图，获取聚类对象
+p1_baseline <- pheatmap(base_temp,
+                        color = colors,
+                        breaks = breaks,
+                        main = "Baseline",
+                        cluster_rows = TRUE,
+                        cluster_cols = TRUE,
+                        fontsize_row = 8,
+                        fontsize_col  = 8,
+                        treeheight_row = 0,   # 隐藏行聚类树
+                        treeheight_col = 0, 
+                        silent = TRUE)  # 不直接画图
+
+# 提取行列聚类顺序
+row_order <- p1_baseline$tree_row$order
+col_order <- p1_baseline$tree_col$order
+
+# 对第2个矩阵使用相同的聚类排序
+p2_astrocyte <- pheatmap(astrocyte_temp[row_order, col_order],
+                         color = colors,
+                         breaks = breaks,
+                         main = "astrocyte",
+                         cluster_rows = FALSE,
+                         cluster_cols = FALSE,
+                         fontsize_row = 8,
+                         fontsize_col  = 8,
+                         silent = TRUE)
+
+
+# 对第3个矩阵使用相同的聚类排序
+p3_Pvalb <- pheatmap(Pvalb_temp[row_order, col_order],
+                         color = colors,
+                         breaks = breaks,
+                         main = "Pvalb",
+                         cluster_rows = FALSE,
+                         cluster_cols = FALSE,
+                         fontsize_row = 8,
+                         fontsize_col  = 8,
+                         silent = TRUE)
+
+# 对第4个矩阵使用相同的聚类排序
+p4_IT <- pheatmap(IT_temp[row_order, col_order],
+                   color = colors,
+                   breaks = breaks,
+                   main = "IT",
+                   cluster_rows = FALSE,
+                   cluster_cols = FALSE,
+                   fontsize_row = 8,
+                   fontsize_col  = 8,
+                   silent = TRUE)
+
+# 对第5个矩阵使用相同的聚类排序
+p5_shared <- pheatmap(shared_temp[row_order, col_order],
+                  color = colors,
+                  breaks = breaks,
+                  main = "shared",
+                  cluster_rows = FALSE,
+                  cluster_cols = FALSE,
+                  fontsize_row = 8,
+                  fontsize_col  = 8,
+                  silent = TRUE)
+
+png(paste0("compare_5plots_update_",patient_name,".png"), width = 2500, height = 1500, res = 300)
+grid.arrange(
+  p1_baseline$gtable,
+  p2_astrocyte$gtable,
+  p3_Pvalb$gtable,
+  p4_IT$gtable,
+  p5_shared$gtable,
+  ncol = 3
+)
+dev.off()
+}
+
+
+```
+
+
+```{r}
+# 读取 raw_corr 合并文件
+raw_corr_list <- readRDS("C:/Users/17790/Desktop/BSNMANi/hdWGCNA/raw_corr_merged_list.RDS")
+
+for (i in 1:26){
+  print(i)
+  patient_name = names(baseline_temp)[i]
+  print(paste0("we are dealing with:", patient_name))
+
+  base_temp <- baseline_temp[[i]]
+  astrocyte_temp <- SpaceX_res[[i]]$"astrocyte"
+  Pvalb_temp <- SpaceX_res[[i]]$"Pvalb"
+  IT_temp <- SpaceX_res[[i]]$"L2/3 IT"
+  shared_temp <- shared_network[[i]]
+  raw_corr_temp <- raw_corr_list[[patient_name]]
+
+  diag(shared_temp) = 0
+  shared_temp = FisherZ(shared_temp)
+
+  # 保证行列名一致（防止合并失败）
+  all_mats <- list(
+    astrocyte_temp, Pvalb_temp, IT_temp, shared_temp, raw_corr_temp
+  )
+  for (j in seq_along(all_mats)) {
+    rownames(all_mats[[j]]) <- rownames(base_temp)
+    colnames(all_mats[[j]]) <- colnames(base_temp)
+  }
+  astrocyte_temp <- all_mats[[1]]
+  Pvalb_temp <- all_mats[[2]]
+  IT_temp <- all_mats[[3]]
+  shared_temp <- as.matrix(all_mats[[4]])
+  raw_corr_temp <- as.matrix(all_mats[[5]])
+
+  ## Draw comparison heatmaps
+  library(pheatmap)
+  library(gridExtra)
+
+  global_min <- min(c(base_temp, astrocyte_temp, Pvalb_temp, IT_temp, shared_temp, raw_corr_temp))
+  global_max <- max(c(base_temp, astrocyte_temp, Pvalb_temp, IT_temp, shared_temp, raw_corr_temp))
+  breaks <- seq(global_min, global_max, length.out = 100)
+  colors <- colorRampPalette(c("blue", "white", "red"))(99)
+
+  p1 <- pheatmap(base_temp,
+                 color = colors, breaks = breaks,
+                 main = "Baseline",
+                 cluster_rows = TRUE, cluster_cols = TRUE,
+                 treeheight_row = 0, treeheight_col = 0,
+                 fontsize_row = 8, fontsize_col = 8,
+                 silent = TRUE)
+
+  row_order <- p1$tree_row$order
+  col_order <- p1$tree_col$order
+
+  p2 <- pheatmap(astrocyte_temp[row_order, col_order],
+                 color = colors, breaks = breaks, main = "astrocyte",
+                 cluster_rows = FALSE, cluster_cols = FALSE,
+                 fontsize_row = 8, fontsize_col = 8,
+                 silent = TRUE)
+
+  p3 <- pheatmap(Pvalb_temp[row_order, col_order],
+                 color = colors, breaks = breaks, main = "Pvalb",
+                 cluster_rows = FALSE, cluster_cols = FALSE,
+                 fontsize_row = 8, fontsize_col = 8,
+                 silent = TRUE)
+
+  p4 <- pheatmap(IT_temp[row_order, col_order],
+                 color = colors, breaks = breaks, main = "IT",
+                 cluster_rows = FALSE, cluster_cols = FALSE,
+                 fontsize_row = 8, fontsize_col = 8,
+                 silent = TRUE)
+
+  p5 <- pheatmap(shared_temp[row_order, col_order],
+                 color = colors, breaks = breaks, main = "shared",
+                 cluster_rows = FALSE, cluster_cols = FALSE,
+                 fontsize_row = 8, fontsize_col = 8,
+                 silent = TRUE)
+
+  p6 <- pheatmap(raw_corr_temp[row_order, col_order],
+                 color = colors, breaks = breaks, main = "raw_corr",
+                 cluster_rows = FALSE, cluster_cols = FALSE,
+                 fontsize_row = 8, fontsize_col = 8,
+                 silent = TRUE)
+
+  # 输出图像
+  png(paste0("compare_6plots_", patient_name, ".png"), width = 3000, height = 1800, res = 300)
+  grid.arrange(p1$gtable, p2$gtable, p3$gtable,
+               p4$gtable, p5$gtable, p6$gtable,
+               ncol = 3)
+  dev.off()
+}
+
+```
+
+
+
+IMC-BC hdWGCNA rds generation
+```{r}
+library(Seurat)
+library(hdWGCNA)
+library(Matrix)
+
+# ======== 1. 目录设置 ========
+expr_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix"
+spatial_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/spatial data"
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_gene_gene_output_IMC"
+dir.create(output_dir, showWarnings = FALSE)
+
+# ======== 2. 获取所有样本名（去掉扩展名） ========
+sample_ids <- list.files(expr_dir, pattern = "\\.csv$", full.names = FALSE)
+sample_ids <- gsub("\\.csv$", "", sample_ids)   # e.g. BaselTMA_SP41_2_X2Y8
+
+cat("✅ Total samples:", length(sample_ids), "\n")
+
+valid_genes <- NULL  # 如果有固定基因列表，可以提前读入
+
+# ======== 3. 批量处理 ========
+for (sid in sample_ids) {
+  cat("\n🔄 Processing:", sid, "\n")
+  
+  # === Step 1: 读取表达矩阵 ===
+  expr_path <- file.path(expr_dir, paste0(sid, ".csv"))
+  expr <- read.csv(expr_path, row.names = 1, check.names = FALSE)
+  
+  # 自动判断 CSV 是否是 spot×gene 格式
+  first_rowname <- rownames(expr)[1]
+  if (grepl("BaselTMA", first_rowname)) {
+    cat("⚠ Detected spot×gene format → transposing to gene×spot\n")
+    expr <- t(expr)
+  }
+  
+  cat("✅ Final expr format:", dim(expr), "\n")
+  cat("Genes example:", head(rownames(expr)), "\n")
+  cat("Spots example:", head(colnames(expr)), "\n")
+  
+  # === Step 2: 读取空间坐标 ===
+  spatial_path <- file.path(spatial_dir, paste0(sid, ".csv"))
+  spatial <- read.csv(spatial_path)
+  rownames(spatial) <- spatial$id
+  
+  # === Step 3: spot ID 匹配 ===
+  spot_ids <- colnames(expr)
+  if (!all(spot_ids %in% spatial$id)) {
+    warning("⚠ spot_id mismatch for ", sid, " → 将进行匹配对齐")
+  }
+  idx <- match(spot_ids, spatial$id)
+  spatial <- spatial[idx, ]
+  
+  # === Step 4: 创建 Seurat 对象 ===
+  seurat_obj <- tryCatch({
+    obj <- CreateSeuratObject(counts = expr)
+    obj
+  }, error = function(e) {
+    cat("❌ CreateSeuratObject failed for", sid, ":", e$message, "\n")
+    return(NULL)
+  })
+  if (is.null(seurat_obj)) next
+  
+  # === Step 5: 绑定空间坐标 ===
+  seurat_obj@meta.data <- cbind(
+    seurat_obj@meta.data,
+    spatial[, c("X", "Y")]
+  )
+  
+  # === Step 6: 标准预处理 ===
+  seurat_obj <- NormalizeData(seurat_obj)
+  seurat_obj <- FindVariableFeatures(seurat_obj)
+  seurat_obj <- ScaleData(seurat_obj)
+  
+  # === Step 7: hdWGCNA 设置 ===
+  seurat_obj <- SetupForWGCNA(
+    seurat_obj,
+    gene_select = "all",      # 保留所有基因
+    gene_list = valid_genes,
+    wgcna_name = sid
+  )
+  
+  # === Step 8: 提取 gene×spot ===
+  expr_data <- GetAssayData(seurat_obj, assay = "RNA", slot = "scale.data")
+  cat("Before transpose (gene×spot):", dim(expr_data), "\n")
+  
+  # === Step 9: 转置成 spot×gene ===
+  expr_data <- t(expr_data)
+  cat("After transpose (spot×gene):", dim(expr_data), "\n")
+  
+  # === Step 10: 计算 gene×gene Pearson 相关矩阵 ===
+  cor_mat <- cor(expr_data, method = "pearson")
+  
+  cat("✅ Got gene×gene correlation matrix:", dim(cor_mat), "\n")
+  cat("Gene names:", head(rownames(cor_mat)), "\n")
+  
+  # === Step 11: 保存结果 ===
+  saveRDS(cor_mat, file = file.path(output_dir, paste0("raw_corr_", sid, ".RDS")))
+  
+  cat("✅ Finished:", sid, "\n")
+}
+
+cat("\n🎉 All", length(sample_ids), "samples processed!\n")
+
+```
+
+
+IMC-BC heatmap (3methods)
+```{r}
+########################
+## Heatmap comparison for IMC-BC dataset
+## Methods: WGCNA, Smoothie, hdWGCNA 
+## (SpaceX 暂时注释，后续补数据后直接取消注释)
+########################
+
+library(pheatmap)
+library(gridExtra)
+
+## ==== 1. 加载结果 ====
+WGCNA_res    <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_BC_core.RDS")
+Smoothie_res <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed_padded44.RDS")
+hdWGCNA_res  <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44matched_list.RDS")
+
+## ==== SpaceX 暂时不用 ====
+# SpaceX_res   <- readRDS("path/SpaceX_res_IMC_BC.RDS")
+
+## ==== 2. 取共有病人 ====
+common_ids <- Reduce(intersect, list(
+  names(WGCNA_res),
+  names(Smoothie_res),
+  names(hdWGCNA_res)
+  # names(SpaceX_res)  # 以后补SpaceX再加
+))
+
+cat("✅ Common patients found:", length(common_ids), "\n")
+
+WGCNA_res    <- WGCNA_res[common_ids]
+Smoothie_res <- Smoothie_res[common_ids]
+hdWGCNA_res  <- hdWGCNA_res[common_ids]
+# SpaceX_res   <- SpaceX_res[common_ids]
+
+## ==== 3. 输出路径 ====
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/heatmap"
+dir.create(output_dir, showWarnings = FALSE)
+
+## ==== 4. 遍历每个病人 ====
+for (pid in common_ids) {
+  cat("🔄 Processing patient:", pid, "\n")
+  
+  # 三种方法的矩阵
+  mat_wgcna    <- as.matrix(WGCNA_res[[pid]])
+  mat_smoothie <- as.matrix(Smoothie_res[[pid]])
+  mat_hdwgcna  <- as.matrix(hdWGCNA_res[[pid]])
+  # mat_spacex   <- as.matrix(SpaceX_res[[pid]]) # 以后补
+  
+  ## ==== 4.1 统一颜色范围 ====
+  global_min <- min(c(mat_wgcna, mat_smoothie, mat_hdwgcna), na.rm = TRUE)
+  global_max <- max(c(mat_wgcna, mat_smoothie, mat_hdwgcna), na.rm = TRUE)
+  breaks <- seq(global_min, global_max, length.out = 100)
+  colors <- colorRampPalette(c("blue", "white", "red"))(99)
+  
+  ## ==== 4.2 第一次聚类，用 WGCNA 排序 ====
+  p1_wgcna <- pheatmap(
+    mat_wgcna,
+    color = colors,
+    breaks = breaks,
+    main = "WGCNA",
+    cluster_rows = TRUE,
+    cluster_cols = TRUE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    treeheight_row = 0,
+    treeheight_col = 0,
+    silent = TRUE
+  )
+  
+  # 获取聚类顺序
+  row_order <- p1_wgcna$tree_row$order
+  col_order <- p1_wgcna$tree_col$order
+  
+  ## ==== 4.3 其他方法用相同排序 ====
+  p2_smoothie <- pheatmap(
+    mat_smoothie[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "Smoothie",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  p3_hdwgcna <- pheatmap(
+    mat_hdwgcna[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "hdWGCNA",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  ## ==== 4.4 合并3张图 ====
+  png(file.path(output_dir, paste0("compare_3methods_", pid, ".png")),
+      width = 2500, height = 1800, res = 300)
+  grid.arrange(
+    p1_wgcna$gtable,
+    p2_smoothie$gtable,
+    p3_hdwgcna$gtable,
+    ncol = 2
+  )
+  dev.off()
+}
+
+cat("\n🎉 Done! All common patients processed (3 methods). SpaceX can be added later.\n")
+
+
+
+```
+
+
+4 methods
+```{r}
+########################
+## Heatmap comparison for IMC-BC dataset
+## Methods: WGCNA, Smoothie, hdWGCNA 
+## (SpaceX 暂时注释，后续补数据后直接取消注释)
+########################
+
+library(pheatmap)
+library(gridExtra)
+
+## ==== 1. 加载结果 ====
+WGCNA_res    <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_BC_core.RDS")
+Smoothie_res <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed_padded44.RDS")
+hdWGCNA_res  <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44matched_list.RDS")
+
+## ==== SpaceX 暂时不用 ====
+SpaceX_res   <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/spacex_44matched_list.RDS")
+
+## ==== 2. 取共有病人 ====
+common_ids <- Reduce(intersect, list(
+  names(WGCNA_res),
+  names(Smoothie_res),
+  names(hdWGCNA_res),
+  names(SpaceX_res)  # 以后补SpaceX再加
+))
+
+cat("✅ Common patients found:", length(common_ids), "\n")
+
+WGCNA_res    <- WGCNA_res[common_ids]
+Smoothie_res <- Smoothie_res[common_ids]
+hdWGCNA_res  <- hdWGCNA_res[common_ids]
+SpaceX_res   <- SpaceX_res[common_ids]
+
+## ==== 3. 输出路径 ====
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/heatmap/4methods"
+dir.create(output_dir, showWarnings = FALSE)
+
+## ==== 4. 遍历每个病人 ====
+for (pid in common_ids) {
+  cat("🔄 Processing patient:", pid, "\n")
+  
+  # 三种方法的矩阵
+  mat_wgcna    <- as.matrix(WGCNA_res[[pid]])
+  mat_smoothie <- as.matrix(Smoothie_res[[pid]])
+  mat_hdwgcna  <- as.matrix(hdWGCNA_res[[pid]])
+  mat_spacex   <- as.matrix(SpaceX_res[[pid]]) # 以后补
+  
+  ## ==== 4.1 统一颜色范围 ====
+  global_min <- min(c(mat_wgcna, mat_smoothie, mat_hdwgcna), na.rm = TRUE)
+  global_max <- max(c(mat_wgcna, mat_smoothie, mat_hdwgcna), na.rm = TRUE)
+  breaks <- seq(global_min, global_max, length.out = 100)
+  colors <- colorRampPalette(c("blue", "white", "red"))(99)
+  
+  ## ==== 4.2 第一次聚类，用 WGCNA 排序 ====
+  p1_wgcna <- pheatmap(
+    mat_wgcna,
+    color = colors,
+    breaks = breaks,
+    main = "WGCNA",
+    cluster_rows = TRUE,
+    cluster_cols = TRUE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    treeheight_row = 0,
+    treeheight_col = 0,
+    silent = TRUE
+  )
+  
+  # 获取聚类顺序
+  row_order <- p1_wgcna$tree_row$order
+  col_order <- p1_wgcna$tree_col$order
+  
+  ## ==== 4.3 其他方法用相同排序 ====
+  p2_smoothie <- pheatmap(
+    mat_smoothie[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "Smoothie",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  p3_hdwgcna <- pheatmap(
+    mat_hdwgcna[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "hdWGCNA",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  p4_spaceX <- pheatmap(
+    mat_spacex[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "SpaceX",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  ## ==== 4.4 合并4张图 ====
+  png(file.path(output_dir, paste0("compare_4methods_", pid, ".png")),
+      width = 2500, height = 1800, res = 300)
+  grid.arrange(
+    p1_wgcna$gtable,
+    p2_smoothie$gtable,
+    p3_hdwgcna$gtable,
+    p4_spaceX$gtable,
+    ncol = 2
+  )
+  dev.off()
+}
+
+cat("\n🎉 Done! All common patients processed (4 methods). SpaceX can be added later.\n")
+```
+
+
+```{r}
+########################
+## Heatmap comparison for IMC-BC dataset (gene labels)
+## Methods: WGCNA, Smoothie, hdWGCNA, SpaceX
+## Row/Col names converted from metal tag to gene name
+########################
+
+library(pheatmap)
+library(gridExtra)
+
+## ==== 1. 加载结果 ====
+WGCNA_res    <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_BC_core.RDS")
+Smoothie_res <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed_padded44.RDS")
+hdWGCNA_res  <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44matched_list.RDS")
+SpaceX_res   <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/spacex_44matched_list.RDS")
+
+## ==== 2. 读取 Metal-to-Gene 映射表 ====
+mapping_df <- read.csv("C:/Users/17790/Desktop/BSNMANi/clinical/ProteinMarker_GeneMapping_final.csv")
+metal_to_gene <- setNames(mapping_df$Gene.Symbol, mapping_df$Metal)
+
+
+## ==== 3. 提取共同病人 ====
+common_ids <- Reduce(intersect, list(
+  names(WGCNA_res),
+  names(Smoothie_res),
+  names(hdWGCNA_res),
+  names(SpaceX_res)
+))
+cat("✅ Common patients found:", length(common_ids), "\n")
+
+WGCNA_res    <- WGCNA_res[common_ids]
+Smoothie_res <- Smoothie_res[common_ids]
+hdWGCNA_res  <- hdWGCNA_res[common_ids]
+SpaceX_res   <- SpaceX_res[common_ids]
+
+## ==== 4. 创建输出路径 ====
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/heatmap/4_gene"
+dir.create(output_dir, showWarnings = FALSE)
+
+## ==== 5. 替换函数：metal → gene ====
+rename_matrix_genes <- function(mat, mapping) {
+  # 只保留 mapping 中的 metal tag
+  keep_tags <- rownames(mat)[sapply(rownames(mat), function(x) {
+    # 判断是否能从名称中提取出合法的 metal tag
+    parts <- unlist(strsplit(x, "_| |\\(|\\)"))
+    any(parts %in% names(mapping))
+  })]
+  
+  # 子集化矩阵
+  mat <- mat[keep_tags, keep_tags, drop = FALSE]
+  
+  # 提取 gene 名并替换行列名
+  extract_gene <- function(x) {
+    parts <- unlist(strsplit(x, "_| |\\(|\\)"))
+    gene_match <- parts[parts %in% names(mapping)]
+    if (length(gene_match) > 0) {
+      return(mapping[[gene_match[1]]])
+    } else {
+      return(x)
+    }
+  }
+  
+  rownames(mat) <- vapply(rownames(mat), extract_gene, FUN.VALUE = character(1))
+  colnames(mat) <- vapply(colnames(mat), extract_gene, FUN.VALUE = character(1))
+  
+  return(mat)
+}
+
+
+## ==== 6. 遍历每个病人并生成热图 ====
+for (pid in common_ids) {
+  cat("🔄 Processing patient:", pid, "\n")
+  
+  # 读取矩阵并替换行列名为 gene name
+  mat_wgcna    <- rename_matrix_genes(as.matrix(WGCNA_res[[pid]]), metal_to_gene)
+  mat_smoothie <- rename_matrix_genes(as.matrix(Smoothie_res[[pid]]), metal_to_gene)
+  mat_hdwgcna  <- rename_matrix_genes(as.matrix(hdWGCNA_res[[pid]]), metal_to_gene)
+  mat_spacex   <- rename_matrix_genes(as.matrix(SpaceX_res[[pid]]), metal_to_gene)
+  
+  ## ==== 统一颜色范围 ====
+  global_min <- min(c(mat_wgcna, mat_smoothie, mat_hdwgcna, mat_spacex), na.rm = TRUE)
+  global_max <- max(c(mat_wgcna, mat_smoothie, mat_hdwgcna, mat_spacex), na.rm = TRUE)
+  breaks <- seq(global_min, global_max, length.out = 100)
+  colors <- colorRampPalette(c("blue", "white", "red"))(99)
+  
+  ## ==== 用 WGCNA 聚类排序 ====
+  p1_wgcna <- pheatmap(
+    mat_wgcna,
+    color = colors,
+    breaks = breaks,
+    main = "WGCNA",
+    cluster_rows = TRUE,
+    cluster_cols = TRUE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    treeheight_row = 0,
+    treeheight_col = 0,
+    silent = TRUE
+  )
+  row_order <- p1_wgcna$tree_row$order
+  col_order <- p1_wgcna$tree_col$order
+  
+  ## ==== 其他方法按同样排序 ====
+  p2_smoothie <- pheatmap(
+    mat_smoothie[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "Smoothie",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  p3_hdwgcna <- pheatmap(
+    mat_hdwgcna[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "hdWGCNA",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  p4_spacex <- pheatmap(
+    mat_spacex[row_order, col_order],
+    color = colors,
+    breaks = breaks,
+    main = "SpaceX",
+    cluster_rows = FALSE,
+    cluster_cols = FALSE,
+    fontsize_row = 6,
+    fontsize_col = 6,
+    silent = TRUE
+  )
+  
+  ## ==== 保存四图合并图 ====
+  png(file.path(output_dir, paste0("compare_4methods_gene_", pid, ".png")),
+      width = 2500, height = 1800, res = 300)
+  grid.arrange(
+    p1_wgcna$gtable,
+    p2_smoothie$gtable,
+    p3_hdwgcna$gtable,
+    p4_spacex$gtable,
+    ncol = 2
+  )
+  dev.off()
+}
+
+cat("\n🎉 Done! All common patients processed with gene names.\n")
+```
+

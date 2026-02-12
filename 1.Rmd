@@ -1,0 +1,737 @@
+```{r}
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/clinical_data.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/Basel_patient_metal_count.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/WGCNA_transformed_merFISH.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/5CV_folds.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/g1_res_GQN_q_3.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/common_genes.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/WGCNA_preprocessed_IMC.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_BC_core.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed_padded44.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/hdWGCNA/Merfish_output/raw_corr_H20.33.004.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/hdWGCNA/raw_corr_merged_list.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44matched_list.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/spacex_44matched_list.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/subnetwork1_res.RDS")
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/output_selected2/BSNMani_Project/IMC_BC/BSNMani/q_2/model_fit/g1/diagnostics/g1_res_GQN_q_2.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/output_selected2/BSNMani_Project/IMC_BC/BSNMani/q_2/model_fit/g1/g1_res_GQN_chain_1_q_2.RDS")
+# 查看对象的类型
+class(obj)
+
+# 查看对象的结构（推荐使用 str）
+str(obj)
+
+# 如果是列表或包含多个层级，可以 names() 看第一层结构
+names(obj)
+
+# gene_names <- colnames(obj[[1]])   # 或 rownames(obj[[1]])
+# print(gene_names)
+# length(gene_names)  # 应该是 44
+
+
+```
+generate hdWGCNA gene-gene correlation matrix
+```{r}
+library(Matrix)
+
+# ====== 1. 目录和目标marker ======
+hdwgcna_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_gene_gene_output_IMC"
+
+marker_panel <- c(
+  "Ar80","Dy162","Dy163","Dy164","Er166","Er167","Er168","Eu151",
+  "Gd155","Gd156","Gd158","Gd160","Hg202","In113","In115","Ir191",
+  "Ir193","La139","Lu175","Nd142","Nd143","Nd144","Nd145","Nd146",
+  "Nd148","Nd150","Pb204","Pb206","Pr141","Ru100","Ru101","Ru102",
+  "Ru104","Ru96","Ru98","Ru99","Sm147","Sm149","Sm152","Tm169",
+  "Xe134","Yb172","Yb174","Yb176"
+)
+
+# ====== 2. 读取所有RDS文件 ======
+rds_files <- list.files(hdwgcna_dir, pattern = "^raw_corr_.*\\.RDS$", full.names = TRUE)
+cat("✅ Found", length(rds_files), "hdWGCNA RDS files\n")
+
+# ====== 3. 初始化结果list ======
+filtered_list <- list()
+
+# ====== 4. 遍历每个RDS ======
+for (f in rds_files) {
+  
+  # --- 4.1 读取矩阵 ---
+  mat <- readRDS(f)
+  
+  # --- 4.2 统一行列名 ---
+  all_names <- colnames(mat)  # 应该等于 rownames
+  
+  # --- 4.3 筛选固定44 marker ---
+  keep <- intersect(marker_panel, all_names)  # 取交集
+  
+  # 初始化44x44矩阵，先全NA
+  mat44 <- matrix(NA, nrow = length(marker_panel), ncol = length(marker_panel),
+                  dimnames = list(marker_panel, marker_panel))
+  
+  # 只填充现有marker的值
+  mat44[keep, keep] <- mat[keep, keep]
+  
+  # --- 4.4 提取病人ID（简化文件名） ---
+  # raw_corr_BaselTMA_SP41_2_X2Y8.RDS → BaselTMA_SP41_2_X2Y8
+  base_name <- gsub("^raw_corr_", "", basename(f))
+  patient_id <- gsub("\\.RDS$", "", base_name)
+  
+  # --- 4.5 存入list ---
+  filtered_list[[patient_id]] <- mat44
+  
+  cat("✅ Processed:", patient_id, "->", sum(!is.na(mat44)), "values filled\n")
+}
+
+# ====== 5. 保存list到一个RDS ======
+saveRDS(filtered_list, file = "C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44markers_list.RDS")
+cat("\n🎉 Done! Saved all patients as 44×44 matrices\n")
+
+```
+381 → 253 hdWGCNA
+```{r}
+# ==== Step 1: 读入已有 list 和 metadata ====
+hd_list <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44markers_list.RDS")
+meta <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/Basel_CleanCore_Age_OS.csv")
+
+# ==== Step 2: 提取病人 ID ====
+# 假设样本 ID 存在某一列中（比如第一列或叫 sample_id）
+head(colnames(meta))   # 👈 你可以检查一下列名确认
+sample_ids <- unique(meta[[1]])  # 或 meta$sample_id
+
+# ==== Step 3: 过滤 hdWGCNA list 只保留这部分 ID ====
+matched_ids <- intersect(names(hd_list), sample_ids)
+filtered_hd_list <- hd_list[matched_ids]
+
+cat("✅ Matched", length(matched_ids), "patients from metadata\n")
+
+# ==== Step 4: 保存新 list ====
+saveRDS(filtered_hd_list, file = "C:/Users/17790/Desktop/BSNMANi/BC/hdwgcna_44matched_list.RDS")
+```
+
+
+
+
+```{r}
+library(tidyverse)
+
+# 设置目录路径和输出路径
+input_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/smoothed_gene_correlation_csv"
+output_rds <- "C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed.RDS"
+
+# 获取所有 CSV 文件路径
+csv_files <- list.files(input_dir, pattern = "\\.csv$", full.names = TRUE)
+
+# 初始化结果列表
+correlation_list <- list()
+
+# 遍历每个 CSV 文件
+for (file in csv_files) {
+  # 提取 sample 名称：保留文件名中间的部分
+  fname <- basename(file)
+  sample_name <- str_extract(fname, "BaselTMA_SP41_2_[^_]+_[^_]+")  # 如 X2Y8
+
+  # 跳过没有识别出样本名的文件
+  if (is.na(sample_name)) next
+
+  # 读取 CSV 文件
+  mat <- read.csv(file, row.names = 1, check.names = FALSE)
+
+  # 删除名为 "Tb159" 的行列（如存在）
+  if ("Tb159" %in% rownames(mat)) mat <- mat[rownames(mat) != "Tb159", ]
+  if ("Tb159" %in% colnames(mat)) mat <- mat[, colnames(mat) != "Tb159"]
+
+  # 转为 matrix 类型（如非必要可省略）
+  mat <- as.matrix(mat)
+
+  # 保存到 list 中
+  correlation_list[[sample_name]] <- mat
+}
+
+# 保存为 .RDS 文件
+saveRDS(correlation_list, file = output_rds)
+
+cat("✅ 已保存为 RDS 文件：", output_rds, "\n")
+```
+```{r}
+library(Matrix)
+
+# 1. 读取原始 .RDS 文件
+input_path <- "C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed.RDS"
+correlation_list <- readRDS(input_path)
+
+# 2. 定义目标的 44 个金属标签
+metal_names_44 <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", 
+                    "Eu151", "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "In113", 
+                    "In115", "Ir191", "Ir193", "La139", "Lu175", "Nd142", "Nd143", 
+                    "Nd144", "Nd145", "Nd146", "Nd148", "Nd150", "Pb204", "Pb206", 
+                    "Pr141", "Ru100", "Ru101", "Ru102", "Ru104", "Ru96", "Ru98", 
+                    "Ru99", "Sm147", "Sm149", "Sm152", "Tm169", "Xe134", "Yb172", 
+                    "Yb174", "Yb176")
+
+# 3. 统一格式：确保每个矩阵是 44×44，按指定顺序补齐/裁剪
+padded_list <- lapply(correlation_list, function(mat) {
+  # 初始化全 0 矩阵
+  padded <- matrix(0, nrow = 44, ncol = 44,
+                   dimnames = list(metal_names_44, metal_names_44))
+  
+  # 找出当前矩阵中实际存在的 gene 且在目标中
+  present <- intersect(rownames(mat), metal_names_44)
+  
+  # 填充已存在的部分
+  padded[present, present] <- mat[present, present]
+  
+  return(padded)
+})
+
+# 4. 保存统一格式的 list 为新的 RDS 文件
+output_path <- "C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_smoothed_padded44.RDS"
+saveRDS(padded_list, output_path)
+
+cat("✅ 统一后的矩阵已保存为：", output_path, "\n")
+```
+
+
+
+
+
+```{r}
+library(dplyr)
+library(tidyr)
+
+# 第一个病人的 count 表格
+count_tbl <- obj[[1]]$count
+
+# Step 1: 提取 metal 表达矩阵（去掉 metal_tag 列）
+expr_mat <- count_tbl[, -1]
+
+# Step 2: 对每一行（一个 metal）取所有 spot 的平均
+avg_expr <- rowMeans(expr_mat, na.rm = TRUE)
+
+# Step 3: 构建结果数据框，加回 metal_tag
+metal_means <- data.frame(
+  metal_name = count_tbl$metal_tag,
+  avg_expr = avg_expr
+)
+
+# Step 4: 查看结果
+head(metal_means)
+
+
+```
+
+```{r}
+library(dplyr)
+library(tidyr)
+
+# 遍历每个病人，计算 metal 平均表达
+metal_avg_list <- lapply(seq_along(obj), function(i) {
+  count_tbl <- obj[[i]]$count
+  expr_mat <- count_tbl[, -1]
+  avg_expr <- rowMeans(expr_mat, na.rm = TRUE)
+  metal_name <- count_tbl$metal_tag
+  
+  # 构建单个病人数据框
+  df <- data.frame(
+    metal_tag = metal_name,
+    avg_expr = avg_expr,
+    patient_id = names(obj)[i]
+  )
+  
+  return(df)
+})
+
+# 合并为长表：metal_tag, avg_expr, patient_id
+metal_avg_long <- bind_rows(metal_avg_list)
+
+# 转换为 patient_id × metal_tag 矩阵
+metal_avg_matrix <- metal_avg_long %>%
+  pivot_wider(
+    id_cols = patient_id,
+    names_from = metal_tag,
+    values_from = avg_expr
+  )
+
+# 查看前几行
+head(metal_avg_matrix)
+
+cols_to_remove <- c(
+  "Pb207", "Pb208", "Xe126", "Xe131", "I127", "Tb159",              # 前面提到的6个metal
+  "Area", "Eccentricity", "EulerNumber", "Extent",                  # 形态学指标
+  "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+  "Orientation", "Percent_Touching", "Perimeter", 
+  "phospho", "Solidity"                                             # 图像和染色相关
+)
+
+# 清理列（如果存在）
+metal_avg_matrix_cleaned <- metal_avg_matrix %>%
+  select(-any_of(cols_to_remove))
+
+# 查看前几行确认结果
+head(metal_avg_matrix_cleaned)
+
+# 指定保留的 metal 列
+metals_to_keep <- c(
+  "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", "Eu151",
+  "Gd155", "Gd156", "Gd158", "Gd160", "In113", "La139", "Lu175",
+  "Nd142", "Nd143", "Nd144", "Nd145", "Nd146", "Nd148", "Nd150",
+  "Pr141", "Sm147", "Sm149", "Sm152", "Tm169", "Yb172", "Yb174", "Yb176"
+)
+
+# 保留 patient_id 和这些 metal
+metal_avg_selected <- metal_avg_matrix %>%
+  select(patient_id, all_of(metals_to_keep))
+
+# 查看结果
+head(metal_avg_selected)
+
+metal_to_gene <- c(
+  "Dy162" = "CD45",
+  "Dy163" = "GATA3",
+  "Dy164" = "MS4A1",  # CD20
+  "Er166" = "CA9",
+  "Er167" = "CDH1",   # E/P-cadherin
+  "Er168" = "MKI67",  # Ki67
+  "Eu151" = "ERBB2",  # HER2
+  "Gd155" = "SNAI2",  # Slug
+  "Gd156" = "ESR1",   # ER
+  "Gd158" = "PGR",    # PR
+  "Gd160" = "CD44",
+  "In113" = "H3F3A",  # Histone H3
+  "La139" = "EZH2",   # H3K27me3
+  "Lu175" = "KRT8",   # Pan-CK
+  "Nd142" = "FN1",    # Fibronectin
+  "Nd143" = "KRT19",  # CK19
+  "Nd144" = "KRT18",  # CK8/18
+  "Nd145" = "TWIST1", # Twist
+  "Nd146" = "CD68",
+  "Nd148" = "ACTA2",  # SMA
+  "Nd150" = "MYC",    # cMyc
+  "Pr141" = "KRT5",   # CK5
+  "Sm147" = "KRT14",
+  "Sm149" = "VIM",    # Vimentin
+  "Sm152" = "CD3E",   # CD3 epsilon
+  "Tm169" = "EGFR",
+  "Yb172" = "VWF",
+  "Yb174" = "KRT7",   # CK7
+  "Yb176" = "CASP3"   # Cleaved Caspase 3
+)
+
+# 创建一个向量，保留 patient_id，替换其余列名
+new_colnames <- c(
+  "patient_id",
+  metal_to_gene[colnames(metal_avg_selected)[-1]]  # 替换 metal 名为 gene symbol
+)
+
+# 应用新列名
+colnames(metal_avg_selected) <- new_colnames
+
+# 查看结果
+head(metal_avg_selected)
+
+# Step 1: 读取包含 253 个病人的 core 列
+core_df <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/Basel_CleanCore_Age_OS.csv")
+core_patients <- core_df$core
+
+# Step 2: 从 metal_avg_selected 中筛选出对应病人
+metal_core_253 <- metal_avg_selected %>%
+  filter(patient_id %in% core_patients)
+
+head(metal_core_253)
+
+# Step 3: 保存结果
+write.csv(metal_core_253, "core253_gene_avg.csv", row.names = FALSE)
+```
+
+```{r}
+# 加载必要包
+library(dplyr)
+library(readr)
+
+# Step 1: 读取基因表达矩阵（253 样本）
+metal_core_253 <- read_csv("core253_gene_avg.csv")  # 如果你已有变量可以省略这步
+
+# Step 2: 读取 metadata 包含 patient_id (core) 和 diseasestatus
+meta_df <- read.csv("C:/Users/17790/Desktop/BSNMANi/TidyBC/Shu_BaselTMA/Basel_PatientMetadata.csv")
+
+# Step 3: 筛选 metadata 中 core 和 diseasestatus 列（防止其他干扰）
+meta_df_core <- meta_df %>%
+  select(core, diseasestatus) %>%
+  rename(patient_id = core)
+
+# Step 4: 左连接，将 diseasestatus 加入表达矩阵
+metal_core_with_status <- metal_core_253 %>%
+  left_join(meta_df_core, by = "patient_id")
+
+# Step 5: 移动 diseasestatus 到第二列（可选）
+metal_core_with_status <- metal_core_with_status %>%
+  select(patient_id, diseasestatus, everything())
+
+# Step 6: 保存最终结果
+write.csv(metal_core_with_status, "core253_gene_status.csv", row.names = FALSE)
+```
+```{r}
+library(dplyr)
+
+# 如果还没加载
+df <- read.csv("core253_gene_status.csv")
+
+# Step 1: 提取基因列表（去除 patient_id 和 diseasestatus）
+gene_cols <- setdiff(names(df), c("patient_id", "diseasestatus"))
+
+# Step 2: 分组计算每个基因的平均表达
+group_avg <- df %>%
+  group_by(diseasestatus) %>%
+  summarise(across(all_of(gene_cols), ~ mean(.x, na.rm = TRUE))) %>%
+  as.data.frame()
+
+# Step 3: 转置为 gene × group 格式
+group_avg_t <- as.data.frame(t(group_avg[,-1]))
+colnames(group_avg_t) <- group_avg$diseasestatus
+group_avg_t$gene <- rownames(group_avg_t)
+rownames(group_avg_t) <- NULL
+
+# Step 4: 计算差值和方向
+result <- group_avg_t %>%
+  mutate(
+    difference = tumor - `non-tumor`,
+    direction = case_when(
+      difference > 0 ~ "Up",
+      difference < 0 ~ "Down",
+      TRUE ~ "No change"
+    )
+  ) %>%
+  select(gene, tumor, `non-tumor`, difference, direction)
+
+# Step 5: 查看结果
+print(result)
+
+# Step 6: 保存为 CSV
+write.csv(result, "gene_group_comparison.csv", row.names = FALSE)
+
+```
+
+
+
+```{r}
+library(gplots)
+
+# 设置参数
+N_roi <- 44          # ROI 数量
+q_val <- 3           # 子空间维度
+channel_names <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", "Eu151",
+                   "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "In113", "In115", "Ir191",
+                   "Ir193", "La139", "Lu175", "Nd142", "Nd143", "Nd144", "Nd145", "Nd146",
+                   "Nd148", "Nd150", "Pb204", "Pb206", "Pr141", "Ru100", "Ru101", "Ru102",
+                   "Ru104", "Ru96", "Ru98", "Ru99", "Sm147", "Sm149", "Sm152", "Tm169",
+                   "Xe134", "Yb172", "Yb174", "Yb176")
+
+# 提取 U
+X_mat <- matrix(obj$X, nrow = N_roi, ncol = q_val)
+polar_expansion <- function(X) {
+  X / sqrt(rowSums(X^2))
+}
+U_mat <- polar_expansion(X_mat)
+
+# 获取第一个子网络的聚类顺序
+dend <- as.dendrogram(hclust(dist(U_mat[, 1, drop = FALSE])))
+order_idx <- order.dendrogram(dend)
+
+# 绘制每个子网络的热图，固定顺序
+col.heat <- colorRampPalette(c("blue", "white", "red"))(256)
+for (i in 1:q_val) {
+  Ui <- U_mat[, i, drop = FALSE]
+  U_sub <- Ui %*% t(Ui)
+  
+  heatmap.2(U_sub[order_idx, order_idx],
+            col = col.heat,
+            scale = "none", trace = "none",
+            Rowv = FALSE, Colv = FALSE,
+            dendrogram = "none",
+            labRow = channel_names[order_idx],
+            labCol = channel_names[order_idx],
+            main = paste("Subnet U", i))
+}
+
+```
+```{r}
+# 反平铺函数（若原来是上三角+对角）
+reconstruct_lambda <- function(flat, n) {
+  mat <- matrix(0, n, n)
+  mat[upper.tri(mat, diag = TRUE)] <- flat
+  mat[lower.tri(mat)] <- t(mat)[lower.tri(mat)]
+  return(mat)
+}
+
+
+channel_names <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", "Eu151",
+                   "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "In113", "In115", "Ir191",
+                   "Ir193", "La139", "Lu175", "Nd142", "Nd143", "Nd144", "Nd145", "Nd146",
+                   "Nd148", "Nd150", "Pb204", "Pb206", "Pr141", "Ru100", "Ru101", "Ru102",
+                   "Ru104", "Ru96", "Ru98", "Ru99", "Sm147", "Sm149", "Sm152", "Tm169",
+                   "Xe134", "Yb172", "Yb174", "Yb176")
+lambda_mat <- reconstruct_lambda(obj$Lambda_flat, N_roi)
+
+# 画热图
+heatmap.2(lambda_mat,
+          col = colorRampPalette(c("blue", "white", "red"))(256),
+          scale = "none", trace = "none",
+          Rowv = FALSE, Colv = FALSE,
+          labRow = channel_names,
+          labCol = channel_names,
+          main = "Lambda Network")
+```
+
+```{r}
+# ========================================
+# 1. 加载必要包和数据
+# ========================================
+library(gplots)       # heatmap.2
+library(dplyr)        # 数据操作
+library(readr)        # 读取 RDS 文件
+library(ggplot2)      # 可视化
+
+# （1）读取模型输出结果（g1_res）
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/g1_res_GQN_chain_1_q_3.RDS")
+
+# （2）读取临床数据（包含 age 和 OSmonth）
+clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df.RDS")
+
+# （3）提取协变量和响应变量
+cov_df <- as.matrix(clinical_df %>% select(age))  # 只包含 age
+Y <- clinical_df$OSmonth                          # 响应变量
+
+# ========================================
+# 2. 计算 Lambda 的后验均值
+# ========================================
+# （4）提取参数
+Lambda_post_mean <- apply(obj$mcmc$Lambda_flat, c(1, 2), mean)  # shape: [q_val*(1+p), 1]
+
+# （5）维度参数
+q_val <- 3
+n_covariates <- ncol(cov_df)
+
+# （6）reshape 为矩阵 q_val × (1 + p)
+Lam_mean <- matrix(Lambda_post_mean, nrow = q_val, ncol = 1 + n_covariates)
+
+# ========================================
+# 3. 生成预测值
+# ========================================
+# （7）构造设计矩阵：1 表示截距
+X_pred <- cbind(1, cov_df)  # shape: [n, 1+p]
+
+# （8）计算预测值：q_val × n × d → n × 1
+C_pred <- X_pred %*% t(Lam_mean)  # shape: [n, q_val]
+
+# 如果只分析第一列预测结果（q1）
+C_pred_1 <- C_pred[, 1]
+
+# ========================================
+# 4. 计算预测指标
+# ========================================
+# （9）R²: 相关性平方
+train_R2 <- cor(Y, C_pred_1)^2
+
+# （10）RMSE: 均方根误差
+train_RMSE <- sqrt(mean((Y - C_pred_1)^2))
+
+# （11）rMSE: 相对方差损失
+train_rMSE <- mean((Y - C_pred_1)^2) / var(Y)
+
+cat("Train R² =", round(train_R2, 4), "\n")
+cat("Train RMSE =", round(train_RMSE, 4), "\n")
+cat("Train rMSE =", round(train_rMSE, 4), "\n")
+
+# ========================================
+# 5. 可视化子网络嵌入
+# ========================================
+# （12）计算 U 的后验均值
+U_mean <- apply(obj$mcmc$U, c(1,2), mean)  # shape: [n_roi, q_val]
+
+# （13）绘制热图（q1 模块）
+U1 <- U_mean[,1, drop=FALSE]
+U1_sub <- U1 %*% t(U1)
+
+heatmap.2(U1_sub,
+          col = colorRampPalette(c("blue", "white", "red"))(256),
+          scale = "none",
+          dendrogram = "none",
+          main = "G1 Subnetwork (q1)",
+          trace = "none",
+          Rowv = FALSE, Colv = FALSE)
+
+```
+
+```{r}
+# 读取数据
+clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df.RDS")
+cov_df <- as.matrix(clinical_df %>% select(age))
+Y <- clinical_df$OSmonth
+q_val <- 3
+
+# 加载结果
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/clinical/g1_res_GQN_chain_1_q_3.RDS")
+
+# 提取 Lambda 后验均值
+Lam_mean <- apply(obj$mcmc$Lambda_flat, c(1, 2), mean)
+Lam_mean <- matrix(Lam_mean, nrow = 1 + ncol(cov_df), ncol = q_val, byrow = FALSE)
+
+# 构建预测矩阵（加 1 intercept）
+X_pred <- cbind(1, cov_df)  # [n x 2]
+
+# 计算预测结果（n × q_val）
+C_pred <- X_pred %*% Lam_mean  # [n x q_val]
+
+# 挑选第一个 component 来预测
+Y_pred <- C_pred[, 1]
+
+# 评估性能
+train_R2 <- cor(Y, Y_pred)^2
+train_RMSE <- sqrt(mean((Y - Y_pred)^2))
+train_rMSE <- mean((Y - Y_pred)^2) / var(Y)
+
+cat(sprintf("Train R² = %.4f\n", train_R2))
+cat(sprintf("Train RMSE = %.4f\n", train_RMSE))
+cat(sprintf("Train rMSE = %.4f\n", train_rMSE))
+
+
+print(dim(X_pred))    # 应该是 [n, 2]
+print(dim(Lam_mean))  # 应该是 [2, 3]
+dim(obj$mcmc$Lambda_flat)
+
+```
+
+
+
+
+```{r}
+# 加载必要的包
+library(readr)
+library(dplyr)
+
+# 读取 CSV 文件
+clinical_df <- read_csv("C:/Users/17790/Desktop/BSNMANi/TidyBC/Shu_BaselTMA/Basel_PatientMetadata.csv")
+
+# 选取你关心的变量
+covariates <- c(
+  "age", "gender", "grade", "tumor_size",
+  "%tumorcells", "%normalepithelialcells", "%stroma", "%inflammatorycells",
+  "ERStatus", "PRStatus", "HER2Status",
+  "Subtype", "HR", "clinical_type"
+)
+
+# 提取协变量并展示前几行
+cov_df <- clinical_df %>% select(all_of(covariates))
+head(cov_df)
+
+# 输出列名
+cat("🧬 所有列名：\n")
+print(colnames(clinical_df))
+
+# 紧凑地展示每列前几行数值
+cat("\n📊 各列前几行（紧凑展示）：\n")
+print(as.data.frame(lapply(clinical_df, function(col) head(col))), row.names = FALSE)
+```
+
+
+```{r}
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_data.RDS")
+# 查看对象的类型
+class(obj)
+
+# 查看对象的结构（推荐使用 str）
+str(obj)
+
+# 如果是列表或包含多个层级，可以 names() 看第一层结构
+names(obj)
+```
+
+```{r}
+# 设置表达矩阵路径
+input_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix"
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/correlation_matrix"
+if (!dir.exists(output_dir)) dir.create(output_dir)
+
+# 需要移除的通道
+remove_channels <- c("Pb207", "Pb208", "Xe126", "Xe131", "I127", "Tb159")
+
+# 获取所有 .csv 文件路径
+csv_files <- list.files(input_dir, pattern = "\\.csv$", full.names = TRUE)
+
+# 批量处理
+for (file_path in csv_files) {
+  # 提取文件名（不含路径）
+  file_name <- basename(file_path)
+  sample_id <- sub("\\.csv$", "", file_name)
+
+  # 读取表达矩阵
+  expr_df <- read.csv(file_path, check.names = FALSE)
+  
+  # 去除第一列（id等）
+  expr_numeric <- expr_df[, -1]
+
+  # 删除全为0的行
+  expr_numeric <- expr_numeric[rowSums(expr_numeric, na.rm = TRUE) > 0, ]
+
+  # 删除指定通道
+  expr_numeric <- expr_numeric[, !(colnames(expr_numeric) %in% remove_channels)]
+
+  # 计算相关性矩阵
+  expr_corr <- cor(expr_numeric, method = "pearson")
+
+  # 去除全 NA 的行列（可能是删除通道后留下空列）
+  valid <- rowSums(is.na(expr_corr)) < ncol(expr_corr)
+  expr_corr <- expr_corr[valid, valid]
+
+  # 输出结果
+  out_path <- file.path(output_dir, paste0("corr_", sample_id, ".csv"))
+  write.csv(expr_corr, out_path, row.names = TRUE)
+}
+```
+
+
+```{r}
+# 加载必要的包
+library(survival)
+library(survminer)
+
+# 读取数据
+df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_core_numeric.RDS")
+
+# 查看数据结构（可选）
+str(df)
+
+# 创建生存对象
+surv_obj <- Surv(time = df$OSmonth, event = df$Patientstatus)
+
+# 拟合 Cox 比例风险模型，使用 age 作为协变量
+cox_model <- coxph(surv_obj ~ age, data = df)
+
+# 输出模型摘要
+summary(cox_model)
+
+# 计算 Concordance Index
+cox_summary <- summary(cox_model)
+c_index <- cox_summary$concordance[1]   # C-index 值
+c_index_se <- cox_summary$concordance[2]  # 标准误差
+
+cat("Concordance Index (C-index):", round(c_index, 3), "\n")
+cat("Standard Error:", round(c_index_se, 3), "\n")
+
+# 可视化风险曲线（按年龄分组）
+df$age_group <- ifelse(df$age > median(df$age, na.rm = TRUE), "Older", "Younger")
+fit <- survfit(Surv(OSmonth, Patientstatus) ~ age_group, data = df)
+
+# 绘制 Kaplan-Meier 曲线
+ggsurvplot(fit,
+           data = df,
+           pval = TRUE,
+           risk.table = TRUE,
+           conf.int = TRUE,
+           title = "Kaplan-Meier Curve by Age Group")
+
+
+```
+

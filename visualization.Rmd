@@ -1,0 +1,520 @@
+
+
+```{r}
+# 加载必要的包
+library(pheatmap)
+library(ggplot2)
+
+# 读取 CSV 文件（注意修改路径为你的文件）
+data <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/shared_network_matrix.csv", row.names = 1)
+
+# 计算 Pearson 相关性矩阵
+corr_matrix <- cor(data, method = "pearson")
+
+# 绘制聚类热图（带行列聚类）
+pheatmap(corr_matrix,
+         clustering_method = "ward.D2",  # 聚类方法，可改为 "complete", "average", etc.
+         scale = "none",                # 不标准化，保留原始相关系数
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         border_color = NA,
+         show_rownames = TRUE,
+         show_colnames = TRUE,
+         main = "Correlation Heatmap with Clustering")
+
+# 如需保存图片：
+# png("correlation_heatmap.png", width = 1000, height = 1000, res = 150)
+# pheatmap(corr_matrix, ...)
+# dev.off()
+
+```
+
+
+```{r}
+# 加载必要的包
+library(pheatmap)
+library(ggplot2)
+
+# 读取 CSV 文件（修改为你的路径）
+data <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/shared_network_matrix.csv", row.names = 1)
+
+# 计算 Pearson 相关性矩阵
+corr_matrix <- cor(data, method = "pearson")
+
+# 绘制热图（关闭聚类，保留原始顺序）
+pheatmap(corr_matrix,
+         cluster_rows = FALSE,         # 不对行聚类
+         cluster_cols = FALSE,         # 不对列聚类
+         scale = "none",
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         border_color = NA,
+         show_rownames = TRUE,
+         show_colnames = TRUE,
+         main = "Correlation Heatmap (Original Order)")
+```
+```{r}
+expr <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_round/BaselTMA_SP41_2_X2Y8.csv")
+# 去掉 ID 列
+expr_numeric <- expr[, -1]
+
+# 剔除方差为 0 的列（无信息的通道）
+expr_filtered <- expr_numeric[, apply(expr_numeric, 2, var, na.rm = TRUE) != 0]
+
+# 重新计算相关性矩阵（不会再有 NA）
+corr_matrix <- cor(expr_filtered, method = "pearson")
+
+# 可选：保存结果
+write.csv(corr_matrix, "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/pearson_matrix_SP41_2_X2Y8.csv")
+
+# 可选：画图
+library(pheatmap)
+pheatmap(corr_matrix,
+         clustering_method = "ward.D2",
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         main = "Filtered Pearson Correlation Matrix")
+
+```
+
+```{r}
+# 加载必要的包
+library(pheatmap)
+library(ggplot2)
+
+# 正确读取 R 对象文件
+data <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/shared_network_list_BaselTMA_SP42_80_X4Y3.RDS")
+str(data)
+
+
+library(pheatmap)
+
+mat <- data[[1]]  # 提取 50×50 的相关性矩阵
+
+# 如果需要，可以设置对称颜色梯度
+pheatmap(
+  mat,
+  clustering_method = "ward.D2",
+  scale = "none",
+  color = colorRampPalette(c("blue", "white", "red"))(100),
+  border_color = NA,
+  show_rownames = TRUE,
+  show_colnames = TRUE,
+  main = "cluster correlation matrix"
+)
+```
+
+```{r}
+# 加载必要的包
+library(pheatmap)
+library(ggplot2)
+
+# 正确读取 R 对象文件
+data <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/shared_network_list_BaselTMA_SP42_80_X4Y3.RDS")
+str(data)
+
+
+library(pheatmap)
+
+mat <- data[[1]]  # 提取 50×50 的相关性矩阵
+
+# 如果需要，可以设置对称颜色梯度
+pheatmap(mat,
+         cluster_rows = FALSE,         # 不对行聚类
+         cluster_cols = FALSE,         # 不对列聚类
+         scale = "none",
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         border_color = NA,
+         show_rownames = TRUE,
+         show_colnames = TRUE,
+         main = "Correlation Heatmap (Original Order)"
+)
+```
+
+```{r}
+library(pheatmap)
+library(ggplot2)
+
+# 设置路径
+folder_path <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output"
+output_path <- file.path(folder_path, "heatmap_normal")
+if (!dir.exists(output_path)) dir.create(output_path)
+
+# 获取所有 .RDS 文件
+rds_files <- list.files(folder_path, pattern = "\\.RDS$", full.names = TRUE)
+
+# 遍历生成热图
+for (file in rds_files) {
+  cat("\n📂 正在处理文件：", file, "\n")
+  data <- tryCatch(readRDS(file), error = function(e) {
+    cat("❌ 读取失败：", e$message, "\n")
+    return(NULL)
+  })
+  if (is.null(data) || length(data) < 1) next
+
+  mat <- data[[1]]
+  
+  # 强制转换为矩阵
+  if (!is.matrix(mat)) {
+    cat("ℹ️ 非 matrix 类型，尝试 as.matrix() 转换\n")
+    mat <- tryCatch(as.matrix(mat), error = function(e) {
+      cat("❌ 转换失败：", e$message, "\n")
+      return(NULL)
+    })
+    if (is.null(mat)) next
+  }
+
+  # 输出文件路径
+  file_base <- tools::file_path_sans_ext(basename(file))
+  out_png <- file.path(output_path, paste0(file_base, ".png"))
+
+  # 保存 PNG 热图
+  cat("✅ 正在保存热图：", out_png, "\n")
+  png(filename = out_png, width = 1000, height = 1000, res = 150)
+  tryCatch({
+    pheatmap(mat,
+             cluster_rows = FALSE,
+             cluster_cols = FALSE,
+             scale = "none",
+             color = colorRampPalette(c("blue", "white", "red"))(100),
+             border_color = NA,
+             show_rownames = TRUE,
+             show_colnames = TRUE,
+             main = file_base)
+  }, error = function(e) {
+    cat("❌ 绘图失败：", e$message, "\n")
+  })
+  dev.off()
+}
+```
+
+
+```{r}
+library(pheatmap)
+library(ggplot2)
+
+# 设置路径
+folder_path <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output"
+output_path <- file.path(folder_path, "heatmap_cluster")
+if (!dir.exists(output_path)) dir.create(output_path)
+
+# 获取所有 .RDS 文件
+rds_files <- list.files(folder_path, pattern = "\\.RDS$", full.names = TRUE)
+
+# 遍历生成热图
+for (file in rds_files) {
+  cat("\n📂 正在处理文件：", file, "\n")
+  data <- tryCatch(readRDS(file), error = function(e) {
+    cat("❌ 读取失败：", e$message, "\n")
+    return(NULL)
+  })
+  if (is.null(data) || length(data) < 1) next
+
+  mat <- data[[1]]
+  
+  # 强制转换为矩阵
+  if (!is.matrix(mat)) {
+    cat("ℹ️ 非 matrix 类型，尝试 as.matrix() 转换\n")
+    mat <- tryCatch(as.matrix(mat), error = function(e) {
+      cat("❌ 转换失败：", e$message, "\n")
+      return(NULL)
+    })
+    if (is.null(mat)) next
+  }
+
+  # 输出文件路径
+  file_base <- tools::file_path_sans_ext(basename(file))
+  out_png <- file.path(output_path, paste0(file_base, ".png"))
+
+  # 保存 PNG 热图
+  cat("✅ 正在保存热图：", out_png, "\n")
+  png(filename = out_png, width = 1000, height = 1000, res = 150)
+  tryCatch({
+    pheatmap(mat,
+             clustering_method = "ward.D2",
+             scale = "none",
+             color = colorRampPalette(c("blue", "white", "red"))(100),
+             border_color = NA,
+             show_rownames = TRUE,
+             show_colnames = TRUE,
+             main = file_base)
+  }, error = function(e) {
+    cat("❌ 绘图失败：", e$message, "\n")
+  })
+  dev.off()
+}
+```
+
+```{r}
+library(pheatmap)
+
+# 设置文件路径
+file_path <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/shared_network_list_BaselTMA_SP41_106_X2Y9.RDS"
+obj <- readRDS(file_path)
+mat <- obj[[1]]
+
+# 设置通道名称
+metal_names <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", 
+                 "Eu151", "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "I127", 
+                 "In113", "In115", "Ir191", "Ir193", "La139", "Lu175", "Nd142", 
+                 "Nd143", "Nd144", "Nd145", "Nd146", "Nd148", "Nd150", "Pb204", 
+                 "Pb206", "Pb207", "Pb208", "Pr141", "Ru100", "Ru101", "Ru102", 
+                 "Ru104", "Ru96", "Ru98", "Ru99", "Sm147", "Sm149", "Sm152", 
+                 "Tb159", "Tm169", "Xe126", "Xe131", "Xe134", "Yb172", "Yb174", "Yb176")
+
+rownames(mat) <- metal_names
+colnames(mat) <- metal_names
+
+# 要去掉的通道
+remove_channels <- c("Pb207", "Pb208", "Xe126", "Xe131", "I127", "Tb159")
+
+# 保留其余通道的子矩阵
+keep_channels <- setdiff(metal_names, remove_channels)
+mat_filtered <- mat[keep_channels, keep_channels]
+
+# 画热图
+pheatmap(mat_filtered,
+         clustering_method = "ward.D2",
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         border_color = NA,
+         show_rownames = TRUE,
+         show_colnames = TRUE,
+         main = "Clustering Heatmap for SP41_106_X2Y9")
+
+
+# 如果你想保存为 PNG 文件：
+# png("heatmap_SP41_104_X7Y4.png", width = 1000, height = 1000, res = 150)
+# pheatmap(mat,
+#          clustering_method = "ward.D2",
+#          color = colorRampPalette(c("blue", "white", "red"))(100),
+#          border_color = NA,
+#          show_rownames = TRUE,
+#          show_colnames = TRUE,
+#          main = "Clustering Heatmap for SP41_104_X7Y4")
+# dev.off()
+
+```
+```{r}
+#1. 距离矩阵热图
+expr_dist <- dist(t(expr_numeric), method = "euclidean")
+expr_dist_mat <- as.matrix(expr_dist)
+pheatmap(expr_dist_mat, main = "Euclidean Distance Heatmap")
+
+expr_log <- log1p(expr_numeric)
+dist_mat <- dist(t(expr_log), method = "euclidean")
+pheatmap(as.matrix(dist_mat), main = "Log-transformed Distance Heatmap",
+         fontsize_row = 6, angle_col = 45)
+
+#2. 假设你已读取：
+# spacex_mat <- readRDS("...")[1]
+pheatmap(spacex_mat, main = "SpaceX Network Heatmap")
+
+#3. 共表达矩阵：直接使用协方差
+coexpr_mat <- cov(expr_numeric, use = "pairwise.complete.obs")
+pheatmap(coexpr_mat, main = "Co-expression (Covariance) Heatmap")
+
+expr_log <- log1p(expr_numeric)
+cov_mat_log <- cov(expr_log, use = "pairwise.complete.obs")
+pheatmap(cov_mat_log,
+         main = "Co-expression (Covariance) Heatmap (log1p transformed)")
+
+#4.
+library(infotheo)
+
+# 将数据离散化
+discretized <- discretize(as.data.frame(expr_numeric), disc = "equalfreq", nbins = 10)
+
+# 计算互信息矩阵
+mi_mat <- mutinformation(discretized)
+
+pheatmap(mi_mat, main = "Mutual Information Heatmap")
+
+#5.
+# Spearman rank correlation
+expr_spearman <- cor(expr_numeric, method = "spearman", use = "pairwise.complete.obs")
+pheatmap(expr_spearman, main = "Spearman Correlation Heatmap")
+
+```
+
+```{r}
+# 加载包
+library(pheatmap)
+
+### Step 1: SpaceX 输出 ###
+spacex_path <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/shared_network_list_BaselTMA_SP41_106_X2Y9.RDS"
+spacex_mat <- readRDS(spacex_path)[[1]]
+
+metal_names <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", 
+                 "Eu151", "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "I127", 
+                 "In113", "In115", "Ir191", "Ir193", "La139", "Lu175", "Nd142", 
+                 "Nd143", "Nd144", "Nd145", "Nd146", "Nd148", "Nd150", "Pb204", 
+                 "Pb206", "Pb207", "Pb208", "Pr141", "Ru100", "Ru101", "Ru102", 
+                 "Ru104", "Ru96", "Ru98", "Ru99", "Sm147", "Sm149", "Sm152", 
+                 "Tb159", "Tm169", "Xe126", "Xe131", "Xe134", "Yb172", "Yb174", "Yb176")
+
+rownames(spacex_mat) <- metal_names
+colnames(spacex_mat) <- metal_names
+
+# 聚类顺序
+hc <- hclust(dist(spacex_mat), method = "ward.D2")
+ordered_proteins <- rownames(spacex_mat)[hc$order]
+
+### Step 2: 表达数据 ###
+expr_path <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_round/BaselTMA_SP41_106_X2Y9.csv"
+expr_df <- read.csv(expr_path, check.names = FALSE)
+expr_numeric <- expr_df[, -1]
+colnames(expr_numeric) <- metal_names
+expr_numeric <- expr_numeric[rowSums(expr_numeric, na.rm = TRUE) > 0, ]
+
+remove_channels <- c("Pb207", "Pb208", "Xe126", "Xe131", "I127", "Tb159")
+expr_numeric <- expr_numeric[, !(colnames(expr_numeric) %in% remove_channels)]
+
+### Step 3: 计算蛋白相关性 ###
+expr_corr <- cor(expr_numeric, method = "pearson")
+
+### Step 4: 去除全 NA 行列 ###
+valid <- rowSums(is.na(expr_corr)) < ncol(expr_corr)
+expr_corr <- expr_corr[valid, valid]
+
+### Step 5: 对齐 SpaceX 顺序（仅限有效通道）###
+common_proteins <- intersect(ordered_proteins, colnames(expr_corr))
+expr_corr_aligned <- expr_corr[common_proteins, common_proteins]
+
+### Step 6: 绘图（带 NA 灰色处理）###
+pheatmap(expr_corr_aligned,
+         cluster_rows = FALSE,
+         cluster_cols = FALSE,
+         na_col = "grey90",  # 处理 NA
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         main = "Expression Correlation (Aligned with SpaceX Order)")
+
+
+
+
+# setdiff(ordered_proteins, colnames(expr_corr))
+# 
+# print(common_proteins)
+# 
+# cat("✅ ordered_proteins:\n")
+# print(ordered_proteins)
+# 
+# cat("✅ colnames(expr_corr):\n")
+# print(colnames(expr_corr))
+# 
+# dim(expr_numeric)     # 应该是 N cell × 50 通道
+# dim(expr_corr)        # 正确的应是 50 × 50，错误的是 N × N
+
+# cat("1️⃣ expr_corr 维度: ", dim(expr_corr), "\n")
+# cat("2️⃣ ordered_proteins 个数: ", length(ordered_proteins), "\n")
+# cat("3️⃣ colnames(expr_corr):\n")
+# print(colnames(expr_corr))
+# cat("4️⃣ common_proteins:\n")
+# print(common_proteins)
+# 
+# cat("5️⃣ expr_corr_aligned 维度（对齐后）: ", dim(expr_corr_aligned), "\n")
+# cat("6️⃣ 所有值是否都是 NA: ", all(is.na(expr_corr_aligned)), "\n")
+# cat("7️⃣ 最小值: ", min(expr_corr_aligned, na.rm = TRUE), "\n")
+# cat("8️⃣ 最大值: ", max(expr_corr_aligned, na.rm = TRUE), "\n")
+
+
+```
+
+```{r}
+# 加载包
+library(pheatmap)
+
+### Step 1: SpaceX 输出 ###
+spacex_path <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/shared_network_list_BaselTMA_SP41_106_X2Y9.RDS"
+spacex_mat <- readRDS(spacex_path)[[1]]
+
+metal_names <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", 
+                 "Eu151", "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "I127", 
+                 "In113", "In115", "Ir191", "Ir193", "La139", "Lu175", "Nd142", 
+                 "Nd143", "Nd144", "Nd145", "Nd146", "Nd148", "Nd150", "Pb204", 
+                 "Pb206", "Pb207", "Pb208", "Pr141", "Ru100", "Ru101", "Ru102", 
+                 "Ru104", "Ru96", "Ru98", "Ru99", "Sm147", "Sm149", "Sm152", 
+                 "Tb159", "Tm169", "Xe126", "Xe131", "Xe134", "Yb172", "Yb174", "Yb176")
+
+rownames(spacex_mat) <- metal_names
+colnames(spacex_mat) <- metal_names
+
+# 聚类顺序
+hc <- hclust(dist(spacex_mat), method = "ward.D2")
+ordered_proteins <- rownames(spacex_mat)[hc$order]
+
+### Step 2: 表达数据 ###
+expr_path <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix/BaselTMA_SP41_106_X2Y9.csv"
+expr_df <- read.csv(expr_path, check.names = FALSE)
+expr_numeric <- expr_df[, -1]
+colnames(expr_numeric) <- metal_names
+expr_numeric <- expr_numeric[rowSums(expr_numeric, na.rm = TRUE) > 0, ]
+
+remove_channels <- c("Pb207", "Pb208", "Xe126", "Xe131", "I127", "Tb159")
+expr_numeric <- expr_numeric[, !(colnames(expr_numeric) %in% remove_channels)]
+
+### Step 3: 计算蛋白相关性 ###
+expr_corr <- cor(expr_numeric, method = "pearson")
+
+### Step 4: 去除全 NA 行列 ###
+valid <- rowSums(is.na(expr_corr)) < ncol(expr_corr)
+expr_corr <- expr_corr[valid, valid]
+
+### Step 5: 对齐 SpaceX 顺序（仅限有效通道）###
+common_proteins <- intersect(ordered_proteins, colnames(expr_corr))
+expr_corr_aligned <- expr_corr[common_proteins, common_proteins]
+
+# Step 5 后插入这行代码，保存对齐后的相关性矩阵
+write.csv(expr_corr_aligned,
+          file = "C:/Users/17790/Desktop/BSNMANi/BC/expr_corr_aligned_SP41_106_X2Y9.csv",
+          row.names = TRUE)
+
+### Step 6: 绘图（带 NA 灰色处理）###
+pheatmap(expr_corr_aligned,
+         cluster_rows = FALSE,
+         cluster_cols = FALSE,
+         # na_col = "grey90",  # 处理 NA
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         main = "Expression Correlation (Aligned with SpaceX Order)")
+```
+
+```{r}
+r_mat <- cor(expr_numeric, method = "pearson")
+r_squared_mat <- r_mat^2
+pheatmap(r_squared_mat,
+         main = "R-squared Matrix (Pearson^2)",
+         color = colorRampPalette(c("white", "blue"))(100),
+         breaks = seq(0, 1, length.out = 101))
+
+```
+
+```{r}
+library(pheatmap)
+
+# Step 1: Load SpaceX matrix
+file_path <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_output/shared_network_list_BaselTMA_SP41_106_X2Y9.RDS"
+obj <- readRDS(file_path)
+mat <- obj[[1]]
+
+# Step 2: 设置蛋白名称（根据你的 metal_names）
+metal_names <- c("Ar80", "Dy162", "Dy163", "Dy164", "Er166", "Er167", "Er168", 
+                 "Eu151", "Gd155", "Gd156", "Gd158", "Gd160", "Hg202", "I127", 
+                 "In113", "In115", "Ir191", "Ir193", "La139", "Lu175", "Nd142", 
+                 "Nd143", "Nd144", "Nd145", "Nd146", "Nd148", "Nd150", "Pb204", 
+                 "Pb206", "Pb207", "Pb208", "Pr141", "Ru100", "Ru101", "Ru102", 
+                 "Ru104", "Ru96", "Ru98", "Ru99", "Sm147", "Sm149", "Sm152", 
+                 "Tb159", "Tm169", "Xe126", "Xe131", "Xe134", "Yb172", "Yb174", "Yb176")
+rownames(mat) <- metal_names
+colnames(mat) <- metal_names
+
+# Step 3: 计算聚类顺序
+hc <- hclust(dist(mat), method = "ward.D2")
+ordered_names <- rownames(mat)[hc$order]
+
+# Step 4: 重新排序矩阵
+mat_ordered <- mat[ordered_names, ordered_names]
+
+# Step 5: 画热图（关闭自动聚类）
+pheatmap(mat_ordered,
+         cluster_rows = FALSE,
+         cluster_cols = FALSE,
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         main = "SpaceX Network Heatmap (Ordered)")
+
+```

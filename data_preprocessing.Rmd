@@ -1,0 +1,1479 @@
+```{r}
+library(Seurat)
+
+#
+file_path <- "C:/Users/17790/Desktop/BSNMANi/BC/patient_data.rds"
+
+# 
+obj <- readRDS(file_path)
+
+#
+str(obj)
+
+# 
+head(obj)
+```
+
+```{r}
+# 假设 obj 是你读取的 data.frame
+df <- obj
+
+# 把 rownames 作为显式的 id 列
+df$id <- rownames(df)
+
+# 提取末尾编号作为排序依据
+df$order <- as.numeric(sub(".*_", "", df$id))
+
+# 按照编号排序
+df <- df[order(df$order), ]
+
+# 删除辅助列
+df$order <- NULL
+
+# 将 id 列放到最前面
+df <- df[, c("id", setdiff(colnames(df), "id"))]
+
+# 对除了 id 的所有列做 round 取整（确保是数值型）
+df[ , -1] <- lapply(df[ , -1], function(x) round(as.numeric(x)))
+
+# 保存为 CSV 文件，不带行名
+write.csv(df, "patient_data_sorted_indexed.csv", row.names = FALSE)
+```
+
+```{r}
+
+# 提取默认 assay（通常是 RNA）的 count 表达矩阵
+count_mat <- GetAssayData(obj, slot = "counts")
+
+# 如果想提取 log-normalized 表达矩阵：
+norm_mat <- GetAssayData(obj, slot = "data")
+
+# 如果你有多个 assay，例如 Spatial、ADT，也可以指定：
+count_mat <- GetAssayData(obj, assay = "RNA", slot = "counts")
+```
+
+```{r}
+# 设置路径（根据你实际保存的路径修改）
+file_path <- "C:/Users/17790/Desktop/BSNMANi/BC/patient_spatial.csv"
+
+# 读取 CSV 文件
+df <- read.csv(file_path, header = TRUE, row.names = 1)
+
+# 查看前几行
+head(df)
+```
+
+```{r}
+# 设置文件路径
+file_path <- "C:/Users/17790/Desktop/BSNMANi/BC/Basel_patient_metal_count.RDS"
+
+# 读取 RDS 文件
+obj <- readRDS(file_path)
+
+# 查看对象类型和结构
+class(obj)
+str(obj, max.level = 2)
+
+# 如果是数据框，查看前几行
+if (is.data.frame(obj) || is.matrix(obj)) {
+  head(obj)
+}
+
+# 提取第一个样本的数据
+x3y1 <- obj[["BaselTMA_SP41_257_X3Y1"]]
+
+# 查看维度
+dim(x3y1)
+
+# 查看前几行前几列
+x3y1[1:5, 1:5]
+
+```
+
+```{r}
+# 读取原始空间位置数据
+spatial <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/patient_spatial.csv")
+
+# 读取真实 cluster 标签
+clusters <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/singlecell_cluster_labels/Cluster_labels/Basel_metaclusters.csv")
+
+# 提取所需列（不做 round）
+spatial_out <- data.frame(
+  id = spatial$id,
+  X = spatial$Location_Center_X,
+  Y = spatial$Location_Center_Y
+)
+
+# 合并 cluster 标签
+merged <- merge(spatial_out, clusters[, c("id", "cluster")], by = "id")
+
+merged$id <- factor(merged$id, levels = spatial$id)  # 保留原顺序
+merged <- merged[order(merged$id), ]
+
+# 输出为 CSV
+write.csv(merged, "spatial_info.csv", row.names = FALSE)
+```
+
+```{r}
+# 读取原始数据
+df <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/patient_data_sorted_indexed.csv")
+
+# 定义需要去除的字段
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 找到需要去除的列（包括包含这些关键词的列，如 phospho_xxx）
+non_marker_cols <- unique(unlist(lapply(exclude, function(x) grep(x, colnames(df), value = TRUE))))
+
+# 保留 id 和其余 protein marker
+marker_cols <- setdiff(colnames(df), non_marker_cols)
+marker_cols <- union("id", setdiff(marker_cols, "id"))  # 确保 id 是第一列
+
+# 提取结果
+protein_expr <- df[, marker_cols]
+
+# 保存为 CSV
+write.csv(protein_expr, "protein_expression_matrix.csv", row.names = FALSE)
+
+
+```
+
+```{r}
+library(PQLseq)
+library(SpaceX)
+#> Loading required package: PQLseq
+```
+
+```{r}
+# df <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/singlecell_locations/Basel_SC_locations.csv")
+# unique_cores <- unique(df$core)
+# length(unique_cores)  # 查看有多少种 core
+
+# 所有spatial data和cluster合并
+# 加载数据
+loc <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/singlecell_locations/Basel_SC_locations.csv")
+clus <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/singlecell_cluster_labels/Cluster_labels/Basel_metaclusters.csv")
+
+# 提取位置数据中的 id, X, Y（不做 round）
+spatial_out <- data.frame(
+  id = loc$id,
+  X = loc$Location_Center_X,
+  Y = loc$Location_Center_Y
+)
+
+# 合并 cluster 标签（保留所有 spatial 中的行）
+merged <- merge(spatial_out, clus[, c("id", "cluster")], by = "id", all.x = TRUE)
+
+# 设置未匹配的 cluster 为 "unknown"
+merged$cluster[is.na(merged$cluster)] <- "unknown"
+
+# 按照原始顺序排序（如果 spatial$id 是你想保留的顺序）
+merged$id <- factor(merged$id, levels = spatial_out$id)
+merged <- merged[order(merged$id), ]
+
+# 输出为 CSV
+write.csv(merged, "spatial_info_all.csv", row.names = FALSE)
+
+```
+
+```{r}
+df <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/spatial data/BaselTMA_SP41_101_X10Y8.csv")
+
+table(df$cluster)
+```
+
+```{r}
+# 读取 RDS 文件
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/IMC_SpaceX_test.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/IMC_SpaceX_test_patient1.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/RDS_output/BaselTMA_SP41_101_X10Y8.RDS")
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_data.RDS")
+# 查看对象的类型
+class(obj)
+
+# 查看对象的结构（推荐使用 str）
+str(obj)
+
+# 如果是列表或包含多个层级，可以 names() 看第一层结构
+names(obj)
+
+# 只保留有生存信息的行
+surv_data <- obj[!is.na(obj$Patientstatus) & !is.na(obj$OSmonth), ]
+
+# 统计总数
+cat("✅ 有生存信息的病人数：", nrow(surv_data), "\n")
+
+table(obj$Patientstatus)
+
+alive_data <- obj[!is.na(obj$Patientstatus) & !is.na(obj$OSmonth) & obj$Patientstatus == 0, ]
+cat("有生存信息且状态为 0的病人数：", nrow(alive_data), "\n")
+
+```
+
+```{r}
+# 读取 CSV 文件（注意不要把 index 当作列）
+protein_expr <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/protein_expression_matrix.csv")
+spatial_info <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/spatial_info.csv")
+
+# 如果第一列是 index/id（例如名为 X 或 id），则去掉它
+if (colnames(protein_expr)[1] %in% c("X", "id")) {
+  protein_expr <- protein_expr[, -1]
+}
+if (colnames(spatial_info)[1] %in% c("X", "id")) {
+  spatial_info <- spatial_info[, -1]
+}
+
+# 只保留 spatial 的 X, Y, cluster 三列
+spatial_data <- spatial_info[, c("X", "Y", "cluster")]
+
+# 合并为 list
+obj <- list(
+  express_data_final_1 = protein_expr,
+  spatial_data_final_1 = spatial_data
+)
+
+# 保存为 RDS 文件
+saveRDS(obj, "IMC_SpaceX_test_patient1.RDS")
+
+```
+
+```{r}
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/Basel_patient_metal_count.RDS")
+# # 查看对象的类型
+# class(obj)
+# 
+# # 查看对象的结构（推荐使用 str）
+# str(obj)
+# 
+# # 如果是列表或包含多个层级，可以 names() 看第一层结构
+# names(obj)
+```
+
+```{r}
+# 提取表达矩阵
+expr_mat <- obj[[1]]
+
+# 转置表达矩阵：cells x proteins
+expr_t <- as.data.frame(t(expr_mat))
+
+# Step 1: 正确提取 cell ID（在转置后的 rownames 中）
+cell_ids <- rownames(expr_t)
+
+# Step 2: 把第一行变成列名
+colnames(expr_t) <- as.character(expr_t[1, ])
+
+# Step 3: 删除第一行
+expr_t <- expr_t[-1, ]
+
+# Step 4: 把 cell ID（原 rownames）加回第一列
+expr_t <- cbind(metal_tag = cell_ids[-1], expr_t)
+
+# Step 5: 重置行号（可选）
+rownames(expr_t) <- NULL
+
+# Step 1: 重命名 metal_tag 为 id
+colnames(expr_t)[1] <- "id"
+
+# Step 2: 提取 id 中的数字部分（假设格式始终是 _<number> 结尾）
+id_numbers <- as.numeric(sub(".*_(\\d+)$", "\\1", expr_t$id))
+
+# Step 3: 按照数字顺序排序
+expr_t <- expr_t[order(id_numbers), ]
+
+# Step 4（可选）: 重置行号
+rownames(expr_t) <- NULL
+
+# 定义要去除的列名
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 去除这些列（保留 id + 其他蛋白列）
+expr_t <- expr_t[, !(colnames(expr_t) %in% exclude)]
+
+write.csv(expr_t, file = "cells_x_proteins_filtered.csv", row.names = FALSE)
+
+```
+
+
+
+
+```{r}
+# # 假设 obj 是你的表达数据列表（list of 381 tibbles）
+# # 设置输出目录
+# output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression matrix"
+# 
+# # 创建输出文件夹（如果不存在）
+# if (!dir.exists(output_dir)) {
+#   dir.create(output_dir)
+# }
+# 
+# # 定义需要过滤掉的列
+# cols_to_remove <- c(
+#   "Area", "Eccentric", "EulerNumber", "Extent",
+#   "MajorAxisLength", "MinorAxisLength", "Number_Neighbors",
+#   "Orientation", "Percent_Touching", "Perimeter", "phospho", "Solidity"
+# )
+# 
+# # 循环处理每个元素
+# for (name in names(obj)) {
+#   df <- obj[[name]]
+#   
+#   # 只保留蛋白表达列（去掉无关列）
+#   df_filtered <- df[, !(colnames(df) %in% cols_to_remove)]
+# 
+#   # 写入 CSV 文件，以对象名作为文件名
+#   write.csv(df_filtered,
+#             file = file.path(output_dir, paste0(name, ".csv")),
+#             row.names = FALSE)
+# }
+
+```
+
+```{r}
+# 加载数据
+loc <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/singlecell_locations/Basel_SC_locations.csv")
+clus <- read.csv("C:/Users/17790/Desktop/BSNMANi/BC/singlecell_cluster_labels/Cluster_labels/Basel_metaclusters.csv")
+
+# 提取位置数据，包括 core 列
+spatial_out <- data.frame(
+  id = loc$id,
+  X = loc$Location_Center_X,
+  Y = loc$Location_Center_Y,
+  core = loc$core
+)
+
+# 合并 cluster 标签（保留所有位置数据）
+merged <- merge(spatial_out, clus[, c("id", "cluster")], by = "id", all.x = TRUE)
+
+# 将缺失的 cluster 标为 "unknown"
+merged$cluster[is.na(merged$cluster)] <- "unknown"
+
+# 输出目录
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/spatial data"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir)
+}
+
+# 拆分并写出每个 core 的 CSV
+unique_cores <- unique(merged$core)
+
+for (core_name in unique_cores) {
+  core_df <- merged[merged$core == core_name, c("id", "X", "Y", "cluster")]
+
+  # 提取 id 中的数字部分并按其排序（假设 id 是类似 "BaseTMA_..._X1Y1"）
+  core_df <- core_df[order(as.numeric(gsub(".*_(\\d+)$", "\\1", core_df$id))), ]
+
+  
+  # 安全处理文件名
+  safe_name <- gsub("[^A-Za-z0-9_]", "_", core_name)
+  
+  # 写入 CSV
+  write.csv(core_df,
+            file = file.path(output_dir, paste0(safe_name, ".csv")),
+            row.names = FALSE)
+}
+```
+
+```{r}
+# 设置输出文件夹
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression matrix"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir)
+}
+
+# 定义要移除的非蛋白列（确保名称完整准确）
+cols_to_remove <- c(
+  "Area", "Eccentricity", "EulerNumber", "Extent",
+  "MajorAxisLength", "MinorAxisLength", "Number_Neighbors",
+  "Orientation", "Percent_Touching", "Perimeter", "phospho", "Solidity"
+)
+
+# 遍历 obj 中的每个 core
+for (core_name in names(obj)) {
+  df <- obj[[core_name]]
+
+  # 去除非蛋白列
+  df_filtered <- df[, !(colnames(df) %in% cols_to_remove)]
+
+  # 转置矩阵：列转行，行转列
+  df_transposed <- as.data.frame(t(df_filtered))
+
+  # 设置列名为 cell 编号（cell_1, cell_2, ...）
+  colnames(df_transposed) <- paste0("cell_", seq_len(ncol(df_transposed)))
+
+  # 将行名变为第一列，命名为 "id"，用于蛋白 marker
+  df_transposed <- cbind(id = rownames(df_transposed), df_transposed)
+
+  # 用合法文件名保存
+  safe_name <- gsub("[^A-Za-z0-9_]", "_", core_name)
+  write.csv(df_transposed,
+            file = file.path(output_dir, paste0(safe_name, ".csv")),
+            row.names = FALSE)
+}
+
+```
+
+```{r}
+# 定义要排除的非蛋白列名
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 设置输出路径
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression matrix"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+
+# 遍历所有 core
+for (core_name in names(obj)) {
+  # Step 1: 提取表达矩阵
+  expr_mat <- obj[[core_name]]
+
+  # Step 2: 转置矩阵
+  expr_t <- as.data.frame(t(expr_mat))
+
+  # Step 3: 提取 cell ID（转置前列名 → 转置后 rownames）
+  cell_ids <- rownames(expr_t)
+
+  # Step 4: 把第一行变成列名
+  colnames(expr_t) <- as.character(expr_t[1, ])
+  expr_t <- expr_t[-1, ]
+
+  # Step 5: 加回 cell ID 为 metal_tag 列
+  expr_t <- cbind(metal_tag = cell_ids[-1], expr_t)
+
+  # Step 6: 改名为 id
+  colnames(expr_t)[1] <- "id"
+
+  # Step 7: 数字排序 id（提取末尾编号）
+  id_numbers <- as.numeric(sub(".*_(\\d+)$", "\\1", expr_t$id))
+  expr_t <- expr_t[order(id_numbers), ]
+
+  # Step 8: 去除非蛋白列
+  expr_t <- expr_t[, !(colnames(expr_t) %in% exclude)]
+
+  # Step 9: 重置行名
+  rownames(expr_t) <- NULL
+
+  # Step 10: 导出 CSV
+  output_file <- file.path(output_dir, paste0(core_name, ".csv"))
+  write.csv(expr_t, file = output_file, row.names = FALSE)
+}
+```
+
+```{r}
+# 定义要排除的非蛋白列名
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 设置输出路径
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_round"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+
+# 遍历所有 core
+for (core_name in names(obj)) {
+  # Step 1: 提取表达矩阵
+  expr_mat <- obj[[core_name]]
+
+  # Step 2: 转置矩阵
+  expr_t <- as.data.frame(t(expr_mat))
+
+  # Step 3: 提取 cell ID
+  cell_ids <- rownames(expr_t)
+
+  # Step 4: 设置列名并删除第一行
+  colnames(expr_t) <- as.character(expr_t[1, ])
+  expr_t <- expr_t[-1, ]
+
+  # Step 5: 添加 id 列
+  expr_t <- cbind(id = cell_ids[-1], expr_t)
+
+  # Step 6: 数字排序 id
+  id_numbers <- as.numeric(sub(".*_(\\d+)$", "\\1", expr_t$id))
+  expr_t <- expr_t[order(id_numbers), ]
+  rownames(expr_t) <- NULL
+
+  # Step 7: 去除非蛋白列
+  expr_t <- expr_t[, !(colnames(expr_t) %in% exclude)]
+
+  # Step 8: 将所有表达值 round 成整数 count
+  numeric_cols <- setdiff(colnames(expr_t), "id")
+  expr_t[, numeric_cols] <- round(as.data.frame(sapply(expr_t[, numeric_cols], as.numeric)))
+
+  # Step 9: 检测是否还有负数（在 round 后）
+  if (any(as.numeric(unlist(expr_t[, numeric_cols])) < 0, na.rm = TRUE)) {
+    message(sprintf("Warning: Negative values detected AFTER rounding in core '%s'", core_name))
+  }
+
+  # Step 10: 写出文件
+  output_file <- file.path(output_dir, paste0(core_name, ".csv"))
+  write.csv(expr_t, file = output_file, row.names = FALSE)
+}
+
+```
+
+```{r}
+# 定义要排除的非蛋白列名
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 设置输出路径
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_scaled10000"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+
+# 遍历所有 core
+for (core_name in names(obj)) {
+  # Step 1: 提取表达矩阵
+  expr_mat <- obj[[core_name]]
+
+  # Step 2: 转置矩阵
+  expr_t <- as.data.frame(t(expr_mat))
+
+  # Step 3: 提取 cell ID
+  cell_ids <- rownames(expr_t)
+
+  # Step 4: 设置列名并删除第一行
+  colnames(expr_t) <- as.character(expr_t[1, ])
+  expr_t <- expr_t[-1, ]
+
+  # Step 5: 添加 id 列
+  expr_t <- cbind(id = cell_ids[-1], expr_t)
+
+  # Step 6: 数字排序 id
+  id_numbers <- as.numeric(sub(".*_(\\d+)$", "\\1", expr_t$id))
+  expr_t <- expr_t[order(id_numbers), ]
+  rownames(expr_t) <- NULL
+
+  # Step 7: 去除非蛋白列
+  expr_t <- expr_t[, !(colnames(expr_t) %in% exclude)]
+
+  # Step 8: 将所有表达值乘上10000再 round 成整数 count
+  # numeric_cols <- setdiff(colnames(expr_t), "id")
+  # # expr_t[, numeric_cols] <- round(as.data.frame(sapply(expr_t[, numeric_cols], function(x) as.numeric(x) * 10000)))
+  # expr_numeric <- lapply(expr_t[, numeric_cols], function(x) round(as.numeric(x) * 10000))
+  # expr_t[, numeric_cols] <- as.data.frame(expr_numeric)
+
+  # Step 8: 每行先除以总和，再乘以 10000 并 round 成整数
+  numeric_cols <- setdiff(colnames(expr_t), "id")
+  
+  # 强制每一列都转成 numeric，并形成 matrix
+  expr_mat <- do.call(cbind, lapply(expr_t[, numeric_cols, drop = FALSE], function(col) {
+    suppressWarnings(as.numeric(as.character(col)))
+  }))
+  
+  # 检查是否全部为数值
+  if (!is.numeric(expr_mat)) stop("表达矩阵仍包含非数值，请检查数据格式")
+  
+  # 行归一化
+  row_sums <- rowSums(expr_mat, na.rm = TRUE)
+  row_sums[row_sums == 0] <- 1  # 避免除以0
+  
+  expr_norm <- sweep(expr_mat, 1, row_sums, FUN = "/")
+  expr_scaled <- round(expr_norm * 10000)
+  
+  # 替换回数据框
+  expr_t[, numeric_cols] <- as.data.frame(expr_scaled)
+
+  # Step 9: 检测是否还有负数（在 round 后）
+  if (any(as.numeric(unlist(expr_t[, numeric_cols])) < 0, na.rm = TRUE)) {
+    message(sprintf("Warning: Negative values detected AFTER rounding in core '%s'", core_name))
+  }
+
+  # Step 10: 写出文件
+  output_file <- file.path(output_dir, paste0(core_name, ".csv"))
+  write.csv(expr_t, file = output_file, row.names = FALSE)
+}
+
+```
+
+
+
+```{r}
+##############################################导出expression matrix未处理版
+# 定义要排除的非蛋白列名
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 设置输出路径
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+
+# 遍历所有 core
+for (core_name in names(obj)) {
+  # Step 1: 提取表达矩阵
+  expr_mat <- obj[[core_name]]$count
+
+  # Step 2: 转置矩阵
+  expr_t <- as.data.frame(t(expr_mat))
+
+  # Step 3: 提取 cell ID
+  cell_ids <- rownames(expr_t)
+
+  # Step 4: 设置列名并删除第一行
+  colnames(expr_t) <- as.character(expr_t[1, ])
+  expr_t <- expr_t[-1, ]
+
+  # Step 5: 添加 id 列
+  expr_t <- cbind(id = cell_ids[-1], expr_t)
+
+  # Step 6: 数字排序 id
+  id_numbers <- as.numeric(sub(".*_(\\d+)$", "\\1", expr_t$id))
+  expr_t <- expr_t[order(id_numbers), ]
+  rownames(expr_t) <- NULL
+
+  # Step 7: 去除非蛋白列
+  expr_t <- expr_t[, !(colnames(expr_t) %in% exclude)]
+
+  # # Step 8: 将所有表达值 round 成整数 count
+  # numeric_cols <- setdiff(colnames(expr_t), "id")
+  # expr_t[, numeric_cols] <- round(as.data.frame(sapply(expr_t[, numeric_cols], as.numeric)))
+  # 
+  # # Step 9: 检测是否还有负数（在 round 后）
+  # if (any(as.numeric(unlist(expr_t[, numeric_cols])) < 0, na.rm = TRUE)) {
+  #   message(sprintf("Warning: Negative values detected AFTER rounding in core '%s'", core_name))
+  # }
+
+  # Step 10: 写出文件
+  output_file <- file.path(output_dir, paste0(core_name, ".csv"))
+  write.csv(expr_t, file = output_file, row.names = FALSE)
+}
+
+```
+
+
+```{r}
+####################################合并expression matrix和spatial data成为spaceX input的rds文件
+library(dplyr)
+
+# 设置路径
+expr_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_round"
+spatial_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/spatial data"
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/RDS_output"
+if (!dir.exists(output_dir)) dir.create(output_dir)
+
+# 获取所有表达矩阵和空间数据文件名
+expr_files <- list.files(expr_dir, pattern = "\\.csv$", full.names = TRUE)
+spatial_files <- list.files(spatial_dir, pattern = "\\.csv$", full.names = TRUE)
+
+# 遍历每个表达矩阵文件
+for (i in seq_along(expr_files)) {
+  expr_path <- expr_files[i]
+  spatial_path <- spatial_files[i]
+  
+  expr <- read.csv(expr_path)
+  spatial <- read.csv(spatial_path)
+
+  # Step 1: 统一列名
+  if (!"id" %in% colnames(expr)) colnames(expr)[1] <- "id"
+  if (!"id" %in% colnames(spatial)) colnames(spatial)[1] <- "id"
+
+  # # Step 2: 替换 cluster 中的 NA 为 "unknown"
+  # if ("cluster" %in% colnames(spatial)) {
+  #   spatial$cluster <- as.character(spatial$cluster)
+  #   spatial$cluster[is.na(spatial$cluster)] <- "unknown"
+  # } else {
+  #   cat("⚠️ No 'cluster' column found in:", basename(spatial_path), "\n")
+  #   next
+  # }
+
+  # Step 3: 合并
+  merged <- merge(expr, spatial, by = "id")
+  cat(basename(expr_path), "- 合并后细胞数：", nrow(merged), "\n")
+
+  # Step 4: 删除 cluster 出现次数 = 1 的细胞（排除 unknown）
+  merged$cluster <- trimws(as.character(merged$cluster))
+  cluster_counts <- table(merged$cluster)
+  singleton_clusters <- setdiff(names(cluster_counts[cluster_counts == 1]), "unknown")
+  merged <- merged[!(merged$cluster %in% singleton_clusters), ]
+
+  # Step 5: 检查是否还剩数据
+  if (nrow(merged) == 0) {
+    cat("⚠️ All cells removed after filtering in:", basename(expr_path), "\n")
+    next
+  }
+
+  # Step 6: 拆分表达矩阵和空间信息
+  expr_final <- merged[, !(colnames(merged) %in% c("id", "X", "Y", "cluster"))]
+  spatial_final <- merged[, c("X", "Y", "cluster")]
+
+  # Step 7: 保存 RDS 文件
+  obj <- list(
+    express_data_final_1 = expr_final,
+    spatial_data_final_1 = spatial_final
+  )
+  core_name <- tools::file_path_sans_ext(basename(expr_path))
+  saveRDS(obj, file = file.path(output_dir, paste0(core_name, ".RDS")))
+
+  cat(core_name, ": ✅ 保存成功 - 剩余细胞数 =", nrow(expr_final), "\n\n")
+}
+```
+
+```{r}
+library(dplyr)
+
+# ✅ 修改为你自己的 CSV 文件路径
+expr_path <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_round/BaselTMA_SP41_101_X10Y8.csv"
+spatial_path <- "C:/Users/17790/Desktop/BSNMANi/BC/spatial data/BaselTMA_SP41_101_X10Y8.csv"
+
+# Step 1: 读取表达矩阵 & 空间数据
+expr <- read.csv(expr_path)
+spatial <- read.csv(spatial_path)
+
+cat("表达矩阵行数：", nrow(expr), "\n")
+cat("空间信息行数：", nrow(spatial), "\n")
+
+# Step 2: 标准化 id 列名
+if (!"id" %in% colnames(expr)) {
+  colnames(expr)[1] <- "id"
+}
+if (!"id" %in% colnames(spatial)) {
+  colnames(spatial)[1] <- "id"
+}
+
+cat("前几个 id（表达矩阵）:\n")
+print(head(expr$id))
+
+cat("前几个 id（空间数据）:\n")
+print(head(spatial$id))
+
+# Step 3: 合并表达矩阵 + 空间数据
+merged <- merge(expr, spatial, by = "id")
+cat("合并后行数：", nrow(merged), "\n")
+
+# Step 4: 查看 cluster 分布
+cat("cluster 值频数:\n")
+print(table(merged$cluster))
+
+# Step 5: 删除 singleton cluster 行（出现次数为1的）
+merged$cluster <- as.character(trimws(merged$cluster))
+cluster_counts <- table(merged$cluster)
+singleton_clusters <- names(cluster_counts[cluster_counts == 1])
+cat("singleton clusters:\n")
+print(singleton_clusters)
+
+merged_filtered <- merged[!(merged$cluster %in% singleton_clusters), ]
+cat("删除 singleton 后剩余行数：", nrow(merged_filtered), "\n")
+
+# Step 6: 若你需要保存再运行这两行
+expr_final <- merged_filtered[, !(colnames(merged_filtered) %in% c("id", "X", "Y", "cluster"))]
+spatial_final <- merged_filtered[, c("X", "Y", "cluster")]
+
+# Step 7: 检查输出结构
+cat("表达矩阵维度：", dim(expr_final), "\n")
+cat("空间信息维度：", dim(spatial_final), "\n")
+```
+
+
+```{r}
+# 读取 RDS 文件
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/IMC_SpaceX_test.RDS")
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/IMC_SpaceX_test_patient1.RDS")
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_input/BaselTMA_SP41_106_X2Y9.RDS")
+# 查看对象的类型
+class(obj)
+
+# 查看对象的结构（推荐使用 str）
+str(obj)
+
+# 如果是列表或包含多个层级，可以 names() 看第一层结构
+names(obj)
+```
+
+```{r}
+##############################################导出expression matrix
+# 定义要排除的非蛋白列名
+exclude <- c("Area", "Eccentricity", "EulerNumber", "Extent", 
+             "MajorAxisLength", "MinorAxisLength", "Number_Neighbors", 
+             "Orientation", "Percent_Touching", "Perimeter", 
+             "phospho", "Solidity")
+
+# 设置输出路径
+output_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix_round"
+if (!dir.exists(output_dir)) {
+  dir.create(output_dir, recursive = TRUE)
+}
+
+# 遍历所有 core
+for (core_name in names(obj)) {
+  # Step 1: 提取表达矩阵
+  expr_mat <- obj[[core_name]]$count
+
+  # Step 2: 转置矩阵
+  expr_t <- as.data.frame(t(expr_mat))
+
+  # Step 3: 提取 cell ID
+  cell_ids <- rownames(expr_t)
+
+  # Step 4: 设置列名并删除第一行
+  colnames(expr_t) <- as.character(expr_t[1, ])
+  expr_t <- expr_t[-1, ]
+
+  # Step 5: 添加 id 列
+  expr_t <- cbind(id = cell_ids[-1], expr_t)
+
+  # Step 6: 数字排序 id
+  id_numbers <- as.numeric(sub(".*_(\\d+)$", "\\1", expr_t$id))
+  expr_t <- expr_t[order(id_numbers), ]
+  rownames(expr_t) <- NULL
+
+  # Step 7: 去除非蛋白列
+  expr_t <- expr_t[, !(colnames(expr_t) %in% exclude)]
+
+  # Step 8: 将所有表达值 round 成整数 count
+  numeric_cols <- setdiff(colnames(expr_t), "id")
+  expr_t[, numeric_cols] <- round(as.data.frame(sapply(expr_t[, numeric_cols], as.numeric)))
+
+  # Step 9: 检测是否还有负数（在 round 后）
+  if (any(as.numeric(unlist(expr_t[, numeric_cols])) < 0, na.rm = TRUE)) {
+    message(sprintf("Warning: Negative values detected AFTER rounding in core '%s'", core_name))
+  }
+
+  # Step 10: 写出文件
+  output_file <- file.path(output_dir, paste0(core_name, ".csv"))
+  write.csv(expr_t, file = output_file, row.names = FALSE)
+}
+
+```
+
+```{r}
+# 加载包
+library(ggplot2)
+
+# 设置文件夹路径
+folder_path <- "C:/Users/17790/Desktop/BSNMANi/BC/spatial data"
+
+# 获取所有 .csv 文件路径
+csv_files <- list.files(folder_path, pattern = "\\.csv$", full.names = TRUE)
+
+# 统计每个文件的行数（排除 header）
+num_rows <- sapply(csv_files, function(file) {
+  df <- tryCatch(read.csv(file), error = function(e) return(NA))
+  if (is.data.frame(df)) {
+    return(nrow(df))
+  } else {
+    return(NA)
+  }
+})
+
+# 去除读取失败的文件
+num_rows <- num_rows[!is.na(num_rows)]
+
+# 输出 min 和 max
+cat("📏 最小行数：", min(num_rows), "\n")
+cat("📏 最大行数：", max(num_rows), "\n")
+
+# 绘制分布图
+df_plot <- data.frame(rows = num_rows)
+ggplot(df_plot, aes(x = rows)) +
+  geom_histogram(binwidth = 10, fill = "skyblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribution of Row Counts Across CSVs",
+       x = "Number of Rows", y = "Count")
+```
+
+
+```{r}
+# 取 log 行数（加1是为了避免 log(0)）
+log_rows <- log1p(num_rows)  # 即 log(1 + x)
+
+# 计算四分位数和 IQR（四分位距）
+Q1 <- quantile(log_rows, 0.25)
+Q3 <- quantile(log_rows, 0.75)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+
+# 找出低于下界的文件索引
+outlier_idx <- which(log_rows < lower_bound)
+
+# 提取异常文件名及其行数
+outlier_info <- data.frame(
+  file_name = basename(names(num_rows[outlier_idx])),
+  row_count = num_rows[outlier_idx]
+)
+
+# 打印结果
+cat("📂 以下是低于下界的异常文件及其行数：\n")
+print(outlier_info)
+
+# 可选：绘制 log 行数的 boxplot
+df_log <- data.frame(log_rows = log_rows)
+ggplot(df_log, aes(y = log_rows)) +
+  geom_boxplot(fill = "lightgreen") +
+  labs(title = "Boxplot of log(Number of Rows + 1)",
+       y = "log1p(Number of Rows)") +
+  theme_minimal()
+```
+
+```{r}
+# 过滤掉异常行数对应的文件
+filtered_rows <- num_rows[-outlier_idx]
+
+# 输出统计量
+cat("✅ 去除异常值后的文件数：", length(filtered_rows), "\n")
+cat("📏 平均行数（mean）：", mean(filtered_rows), "\n")
+cat("📍 中位数（median）：", median(filtered_rows), "\n")
+
+# 可视化：行数分布图（无异常值）
+df_filtered <- data.frame(rows = filtered_rows)
+ggplot(df_filtered, aes(x = rows)) +
+  geom_histogram(binwidth = 50, fill = "skyblue", color = "black") +
+  theme_minimal() +
+  labs(title = "Distribution of Row Counts (Outliers Removed)",
+       x = "Number of Rows", y = "File Count")
+
+```
+
+
+```{r}
+# 提取保留的文件名和行数
+retained_info <- data.frame(
+  file_name = basename(names(filtered_rows)),
+  row_count = as.integer(filtered_rows)
+)
+retained_info <- retained_info[order(retained_info$row_count), ]
+# 打印前几行查看
+print(head(retained_info, 10))
+```
+
+```{r}
+library(tidyverse)
+
+# 路径设置
+rds_folder <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_input"
+rds_files <- list.files(rds_folder, pattern = "\\.[rR][dD][sS]$", full.names = TRUE)
+if (length(rds_files) == 0) stop("没有找到 RDS 文件，请检查路径")
+
+# 读取每个表达矩阵的行数
+file_cell_counts <- sapply(rds_files, function(file) {
+  obj <- readRDS(file)
+  nrow(obj[[1]])
+})
+
+# 数据框
+file_cell_df <- data.frame(
+  file_name = basename(rds_files),
+  row_count = file_cell_counts,
+  log_row_count = log1p(file_cell_counts)  # 加上对数变换列
+)
+
+# 四分位数 & IQR 在 log 空间计算
+Q1 <- quantile(file_cell_df$log_row_count, 0.25)
+Q3 <- quantile(file_cell_df$log_row_count, 0.75)
+IQR_val <- Q3 - Q1
+lower_bound <- Q1 - 1.5 * IQR_val
+
+# 用 log 值去判断异常
+clean_df <- file_cell_df %>% filter(log_row_count >= 7.4)
+
+# 原始 row_count 分布图（未 log）
+ggplot(file_cell_df, aes(x = row_count)) +
+  geom_histogram(binwidth = 100, fill = "steelblue", color = "black") +
+  labs(title = "处理前：原始细胞数分布", x = "细胞数", y = "文件数")
+
+# log(row_count) 分布图
+ggplot(file_cell_df, aes(x = log_row_count)) +
+  geom_histogram(binwidth = 0.1, fill = "darkorange", color = "black") +
+  labs(title = "处理前：对数变换后的细胞数分布", x = "log(1 + 细胞数)", y = "文件数")
+
+# log 空间下的箱型图
+ggplot(file_cell_df, aes(y = log_row_count)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "处理前：log(细胞数) 箱型图", y = "log(1 + 细胞数)")
+
+# 去除异常后 log 分布图
+ggplot(clean_df, aes(x = log_row_count)) +
+  geom_histogram(binwidth = 0.1, fill = "darkgreen", color = "black") +
+  labs(title = "log1p distribution after data cleaning", x = "log(1 + number of cells)", y = "number of patients")
+
+# 被移除的异常文件
+removed_df <- file_cell_df %>% filter(log_row_count < lower_bound)
+# 打印被删掉的异常文件及其行数
+cat("\n 被识别为异常并删除的文件（log-row 低于下界）：\n")
+print(removed_df %>% arrange(row_count))
+
+# 打印前 10 个文件（已去除异常）
+cat("去除异常值后，最小的前 10 个文件：\n")
+print(clean_df %>% arrange(row_count) %>% head(10))
+```
+```{r}
+library(dplyr)
+library(readr)
+library(tools)
+
+# 读取 metadata 文件
+meta_df <- read_csv("C:/Users/17790/Desktop/BSNMANi/TidyBC/Shu_BaselTMA/Basel_PatientMetadata.csv")
+
+# 提取 clean_df 中的 core 名称（去除路径和扩展名）
+clean_df$core <- file_path_sans_ext(basename(clean_df$file_name))
+
+# 匹配 age 和 OSmonth 信息，并去除 NA
+clinical_df <- clean_df %>%
+  select(core) %>%
+  left_join(meta_df %>% select(core, age, OSmonth, Patientstatus, grade, clinical_type), by = "core") %>%
+  filter(!is.na(age) & !is.na(OSmonth))  # 删除缺失 age 或 OSmonth 的行
+
+# 输出结果预览
+print(clinical_df)
+
+# 保存为 CSV 文件
+# write_csv(core_age_df, "Basel_CleanCore_Age_OS.csv")
+
+# 保存为 .RDS 文件
+saveRDS(clinical_df, file = "clinical_df_3cov.RDS")
+
+# # 删除第一列（即 core 列）
+# clinical_df_final <- clinical_df %>% select(-core)
+# 
+# # 保存为 .RDS 文件
+# saveRDS(clinical_df_final, file = "clinical_df_3cov.RDS")
+
+```
+
+
+```{r}
+library(dplyr)
+library(readr)
+library(tools)
+
+# 读取 metadata 文件
+meta_df <- read_csv("C:/Users/17790/Desktop/BSNMANi/TidyBC/Shu_BaselTMA/Basel_PatientMetadata.csv")
+
+# 提取 clean_df 中的 core 名称（去除路径和扩展名）
+clean_df$core <- file_path_sans_ext(basename(clean_df$file_name))
+
+# 匹配 age 和 OSmonth 信息，并去除 NA
+clinical_df <- clean_df %>%
+  select(core) %>%
+  left_join(meta_df %>% select(core, age, OSmonth, Patientstatus, grade ), by = "core") %>%
+  filter(!is.na(age) & !is.na(OSmonth))  # 删除缺失 age 或 OSmonth 的行
+
+# 输出结果预览
+print(clinical_df)
+
+# 保存为 CSV 文件
+# write_csv(core_age_df, "Basel_CleanCore_Age_OS.csv")
+
+# 保存为 .RDS 文件
+# saveRDS(clinical_df, file = "clinical_df_core.RDS")
+
+# 删除第一列（即 core 列）
+# clinical_df_final <- clinical_df %>% select(-core)
+
+# 保存为 .RDS 文件
+saveRDS(clinical_df_final, file = "clinical_df.RDS")
+
+```
+
+
+```{r}
+library(readr)
+library(dplyr)
+
+# 设置路径
+csv_meta <- read_csv("Basel_CleanCore_Age.csv")
+core_list <- csv_meta$core
+
+# 设置 correlation_matrix 文件夹路径
+corr_dir <- "C:/Users/17790/Desktop/BSNMANi/BC/correlation_matrix"
+
+# 创建空列表
+corr_list <- list()
+
+# 循环读取每个对应的 correlation 文件
+for (core_name in core_list) {
+  file_name <- paste0("corr_", core_name, ".csv")
+  file_path <- file.path(corr_dir, file_name)
+  
+  if (file.exists(file_path)) {
+    mat <- as.matrix(read.csv(file_path, row.names = 1, check.names = FALSE))
+    corr_list[[core_name]] <- mat
+  } else {
+    warning(paste("❌ 文件未找到:", file_name))
+  }
+}
+
+# 确保顺序和 core_list 保持一致
+WGCNA_transformed_BC <- corr_list[core_list]
+
+# obj <- readRDS("WGCNA_transformed_BC.RDS")
+# # names(obj) <- NULL
+# saveRDS(obj, file = "WGCNA_transformed_BC_noname.RDS")
+# 保存为 RDS 文件
+saveRDS(WGCNA_transformed_BC, file = "WGCNA_transformed_BC.RDS")
+
+```
+
+
+
+```{r}
+# Step 1: 加载 clinical 信息
+clinical <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_data.RDS")
+
+# Step 2: 提取有生存信息的病人 core 名称
+surv_cores <- clinical %>%
+  filter(!is.na(Patientstatus) & !is.na(OSmonth)) %>%
+  pull(core) %>% unique()
+
+# Step 3: 提取保留的表达矩阵文件对应的 core 名称（去掉 .RDS 后缀）
+valid_cores <- gsub("\\.RDS$", "", clean_df$file_name)
+
+# Step 4: 取交集
+matched_cores <- intersect(valid_cores, surv_cores)
+
+# Step 5: 输出交集结果
+cat("✅ 有生存信息且细胞数正常的 core 数量：", length(matched_cores), "\n")
+
+# 若需要查看具体名称
+print(matched_cores)
+
+# 从 clinical 表中筛选保留下来的 matched cores
+matched_clinical <- clinical %>%
+  filter(core %in% matched_cores)
+
+# 打印结果总数
+cat("🩺 匹配到的 core 数量（含 survival info 且细胞数正常）：", nrow(matched_clinical), "\n")
+
+# 查看 Patientstatus 分布
+cat("🔍 生存状态分布（0=活着，1=死亡）：\n")
+print(table(matched_clinical$Patientstatus))
+
+# 可选：查看前几行详细信息
+head(matched_clinical[, c("core", "Patientstatus", "OSmonth")])
+
+```
+
+
+```{r}
+# 路径设置
+rds_folder <- "C:/Users/17790/Desktop/BSNMANi/BC/SpaceX_input"
+rds_files <- list.files(rds_folder, pattern = "\\.RDS$", full.names = FALSE)
+
+# 用正则提取 core ID 形式，例如：BaselTMA_SP41_187
+core_ids <- sub("_X\\d+Y\\d+\\.RDS$", "", rds_files)
+
+# 去重后的 core 数量
+unique_core_ids <- unique(core_ids)
+
+# 输出数量
+length(unique_core_ids)
+
+# 可选：查看具体有哪些 core
+print(unique_core_ids)
+```
+
+```{r}
+# # 加载必要的包
+# library(dplyr)
+# 
+# # 如果尚未定义 create_folds 函数，请定义它（这是假设定义）
+# create_folds <- function(n, k = 5, seed = 0210) {
+#   set.seed(seed)
+#   split(sample(n), rep(1:k, length.out = length(n)))
+# }
+# 
+# # 读取本地 RDS 文件
+# # clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df.RDS")
+# 
+# clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_core.RDS")
+# print(colnames(clinical_df))
+# 
+# # 创建 5-fold CV ID
+# fold_ID <- create_folds(1:nrow(clinical_df), k = 5, seed = 0210)
+# 
+# # 提取 core ID 并排序
+# folds <- lapply(fold_ID, function(x) { clinical_df$core[sort(x)] })
+# 
+# # 添加名字 Fold1 - Fold5
+# names(folds) <- paste0("Fold", 1:5)
+# 
+# # 保存为 RDS 文件
+# saveRDS(folds, file = "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds.RDS")
+```
+
+```{r}
+# 加载必要的包
+library(dplyr)
+
+# 自定义 create_folds：返回每一折的 train-like 大集合（约4/5）
+create_folds <- function(n, k = 10, seed = 42) {
+  set.seed(seed)
+  folds <- split(sample(n), rep(1:k, length.out = length(n)))
+  # 提取每一折的 4/5 —— 即其余折的索引合并
+  lapply(1:k, function(i) {
+    sort(unlist(folds[-i]))
+  })
+}
+
+# 读取原始数据
+clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_core.RDS")
+
+# 创建 folds，每个 fold ≈ 202 个 ID
+fold_IDs <- create_folds(1:nrow(clinical_df), k = 10, seed = 42)
+
+# 映射为 core 名称
+folds <- lapply(fold_IDs, function(x) clinical_df$core[x])
+
+# 添加 Fold1 - Fold5 的名字
+names(folds) <- paste0("Fold", 1:10)
+
+# 保存为 RDS
+saveRDS(folds, file = "C:/Users/17790/Desktop/BSNMANi/BC/10CV_folds_1.RDS")
+
+```
+
+```{r}
+# ==== 路径 ====
+folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds_renewed.RDS"
+# folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds.RDS"
+clinical_path <- "C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS"
+
+# ==== 读取数据 ====
+cv_folds <- readRDS(folds_path)           # list: 5 folds
+clinical_df <- readRDS(clinical_path)     # 包含 core, OSmonth, Patientstatus, clinical_type 等
+
+# 看一下列名
+cat("Clinical data columns:\n")
+print(colnames(clinical_df))
+
+# ==== 定义检查函数 ====
+check_fold_info <- function(fold_samples, fold_id) {
+  cat("\n=======================\nFold", fold_id, "\n=======================\n")
+  
+  # 过滤该fold的临床数据
+  fold_clinical <- clinical_df[clinical_df$core %in% fold_samples, ]
+  
+  # 样本数
+  cat("Samples in fold:", length(fold_samples), 
+      "| matched in clinical data:", nrow(fold_clinical), "\n")
+  
+  # 检查生存信息是否缺失
+  cat("NA in OSmonth:", sum(is.na(fold_clinical$OSmonth)),
+      "| NA in Patientstatus:", sum(is.na(fold_clinical$Patientstatus)), "\n")
+  
+  # clinical_type 分布
+  if ("clinical_type" %in% colnames(fold_clinical)) {
+    cat("Clinical type distribution:\n")
+    print(table(fold_clinical$clinical_type, useNA = "ifany"))
+  }
+  
+  return(fold_clinical)
+}
+
+# ==== 循环检查每个fold ====
+fold_results <- list()
+for (i in seq_along(cv_folds)) {
+  fold_samples <- cv_folds[[i]]  # 当前fold的sample ID
+  fold_results[[paste0("Fold_", i)]] <- check_fold_info(fold_samples, i)
+}
+
+# ==== 统计所有fold的类别分布 ====
+all_types <- do.call(rbind, fold_results)
+cat("\n=== Overall clinical_type distribution across all folds ===\n")
+print(table(all_types$clinical_type, useNA = "ifany"))
+
+```
+test set information
+```{r}
+# folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds_renewed.RDS"
+# folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds.RDS"
+folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds_selected.RDS"
+clinical_path <- "C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS"
+
+# 读取数据
+cv_folds <- readRDS(folds_path)       # list: 5 folds
+clinical_df <- readRDS(clinical_path) # 253 病人数据
+
+for (i in seq_along(cv_folds)) {
+  cat("\n=======================\n")
+  cat("Fold", i, "（test = all - fold", i, "）\n")
+  cat("=======================\n")
+  
+  # 当前 fold 的 test 集
+  test_samples <- cv_folds[[i]]
+  
+  # 剩余集合 = 全部 - 当前 fold 样本
+  remaining_df <- clinical_df[!(clinical_df$core %in% test_samples), ]
+  
+  # 数量信息
+  cat("Test patients =", length(test_samples), 
+      "| Train patients =", nrow(remaining_df), "\n")
+  
+  # 缺失值检查
+  cat("NA in OSmonth:", sum(is.na(remaining_df$OSmonth)),
+      "| NA in Patientstatus:", sum(is.na(remaining_df$Patientstatus)), "\n")
+  
+  # clinical_type 分布
+  cat("Clinical type distribution (train patients):\n")
+  print(table(remaining_df$clinical_type, useNA = "ifany"))
+  
+  # OSmonth 概要
+  cat("OSmonth summary (train patients):\n")
+  print(summary(remaining_df$OSmonth))
+  
+  # ✅ HR-HER2- 单独分析
+  hr_her2_neg_df <- remaining_df[remaining_df$clinical_type == "HR-HER2-", ]
+  cat("HR-HER2- patients in train =", nrow(hr_her2_neg_df), "\n")
+  if (nrow(hr_her2_neg_df) > 0) {
+    cat("HR-HER2- Patientstatus distribution:\n")
+    print(table(hr_her2_neg_df$Patientstatus, useNA = "ifany"))
+  } else {
+    cat("⚠️ No HR-HER2- patients in this train set.\n")
+  }
+}
+
+```
+
+combination?
+```{r}
+# 两个原始路径
+old_folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds.RDS"
+new_folds_path <- "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds_renewed2.RDS"
+
+# 读取两个 folds
+old_folds <- readRDS(old_folds_path)
+new_folds <- readRDS(new_folds_path)
+
+# 选定 fold：旧文件取 1,3,5，新文件取 3,5
+selected_list <- list(
+  old_folds[[1]],
+  old_folds[[3]],
+  old_folds[[5]],
+  new_folds[[3]],
+  new_folds[[5]]
+)
+
+# 看看每 fold 样本数
+cat("新5CV的每fold样本数:\n")
+print(sapply(selected_list, length))
+
+# 保存新的 5CV folds
+saveRDS(selected_list, "C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds_selected2.RDS")
+cat("\n✅ 新的5CV_folds_selected.RDS 已生成！\n")
+```
+
+
+
+
+
+```{r}
+clinical_df$core
+```
+
+
+
+```{r}
+par_df = expand.grid(fold=1:5)
+
+task_id = as.numeric(Sys.getenv("SLURM_ARRAY_TASK_ID"))
+fold_ID = par_df$fold[task_id]
+
+folds = readRDS("C:/Users/17790/Desktop/BSNMANi/BC/5CV_folds.RDS")
+clinical_df = readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_core.RDS")
+clinical_df_train = clinical_df %>% filter(core %in% folds[[fold_ID]])
+clinical_df_test = clinical_df %>% filter(!(core %in% folds[[fold_ID]]))
+
+wgcna_transformed_ls = readRDS("C:/Users/17790/Desktop/BSNMANi/BC/WGCNA_transformed_BC_core.RDS")
+wgcna_transformed_ls_train = wgcna_transformed_ls[clinical_df_train$core]
+wgcna_transformed_ls_test = wgcna_transformed_ls[clinical_df_test$core]
+
+head(clinical_df$core)
+head(names(wgcna_transformed_ls))
+
+n_pol_train = length(wgcna_transformed_ls_train)
+n_pol_test = length(wgcna_transformed_ls_test)
+n_roi = nrow(wgcna_transformed_ls_train[[1]])
+
+cat("✅ 训练集大小: ", length(wgcna_transformed_ls_train), "\n")
+sum(clinical_df_train$core %in% names(wgcna_transformed_ls))
+
+
+cat("👀 训练集核心 ID（core）：\n")
+print(head(clinical_df_train$core))
+
+cat("🧠 表达矩阵 names：\n")
+print(head(names(wgcna_transformed_ls)))
+
+print(fold_ID)
+print(folds[[fold_ID]])                         # 当前 fold 包含哪些 core
+print(head(clinical_df$core))                   # 你的数据集中有哪些 core
+sum(folds[[fold_ID]] %in% clinical_df$core)     # 有多少匹配
+
+```
+
+
+```{r}
+# 读取 RDS
+clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+
+# 转换 Patientstatus 为 numeric: death = 1, alive = 0
+clinical_df$Patientstatus <- ifelse(clinical_df$Patientstatus == "alive", 0, 1)
+
+# 保存修改后的 RDS（可覆盖或另存）
+saveRDS(clinical_df, "C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+
+
+```
+
+
+```{r}
+# 读取原始数据
+clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+
+# 将 "TripleNeg" 替换为 "HR-HER2-"
+clinical_df$clinical_type[clinical_df$clinical_type == "TripleNeg"] <- "HR-HER2-"
+
+# 设置 factor，并定义 levels 顺序（只有四类）
+clinical_levels <- c("HR+HER2-", "HR+HER2+", "HR-HER2+", "HR-HER2-")
+clinical_df$clinical_type <- factor(clinical_df$clinical_type, levels = clinical_levels)
+
+# 保存（覆盖原文件）
+saveRDS(clinical_df, "C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+
+```
+
+
+```{r}
+# 读取数据
+clinical_df <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+
+# 替换 TripleNeg 为 HR-HER2-
+clinical_df$clinical_type[clinical_df$clinical_type == "TripleNeg"] <- "HR-HER2-"
+
+# 定义四个合法类别
+clinical_levels <- c("HR+HER2-", "HR+HER2+", "HR-HER2+", "HR-HER2-")
+
+# 将 clinical_type 转为 factor（包含 NA）
+clinical_df$clinical_type <- factor(clinical_df$clinical_type, levels = clinical_levels)
+
+# 找出 NA 的位置并随机分配合法类别
+na_idx <- which(is.na(clinical_df$clinical_type))
+set.seed(42)  # 设置种子以确保结果可复现（可选）
+clinical_df$clinical_type[na_idx] <- sample(clinical_levels, length(na_idx), replace = TRUE)
+
+# 重新转换为 factor（清除 NA）
+clinical_df$clinical_type <- factor(clinical_df$clinical_type, levels = clinical_levels)
+
+# 保存结果
+saveRDS(clinical_df, "C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_3cov.RDS")
+```
+
+
+

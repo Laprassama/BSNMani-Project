@@ -1,0 +1,4830 @@
+---
+title: "clinical_analysis"
+author: "Haowen Wu"
+date: "2025-06-03"
+output: html_document
+---
+
+loading file
+```{r}
+# 加载 survival 包
+library(survival)
+
+# 设置根目录路径（你可以改成你的根路径）
+base_path <- "C:/Users/17790/Desktop/BSNMani/clinical/q_3/fold_1"
+
+# 设置训练和测试子路径
+train_path <- file.path(base_path, "train", "g2_survival")
+test_path  <- file.path(base_path, "test", "g2_survival")
+
+# 加载训练集数据
+lp_train <- readRDS(file.path(train_path, "lp_train_q_3_fold_1_train.RDS"))
+clinical_df_train <- readRDS(file.path(train_path, "clinical_df_train_q_3_fold_1_train.RDS"))
+
+# 加载测试集数据
+lp_test <- readRDS(file.path(test_path, "lp_test_q_3_fold_1_test.RDS"))
+clinical_df_test <- readRDS(file.path(test_path, "clinical_df_test_q_3_fold_1_test.RDS"))
+
+# 计算训练集 C-index
+cindex_train <- concordance(Surv(OSmonth, Patientstatus) ~ lp_train, data = clinical_df_train)
+cat("✅ Training C-index (fold 1):", round(cindex_train$concordance, 4), "\n")
+
+# 计算测试集 C-index
+cindex_test <- concordance(Surv(OSmonth, Patientstatus) ~ lp_test, data = clinical_df_test)
+cat("✅ Testing C-index (fold 1):", round(cindex_test$concordance, 4), "\n")
+
+```
+q_4
+```{r}
+library(survival)
+
+# 根路径（每个 fold 放在这个路径下）
+clinical_base_path <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output/q_4"
+
+# 存储结果
+cindex_results <- data.frame(
+  Fold = integer(),
+  Cindex_Train = numeric(),
+  Cindex_Test = numeric()
+)
+
+# 循环处理每个 fold
+for (fold_id in 1:5) {
+  cat("\n▶️ Processing fold", fold_id, "...\n")
+  
+  # 构造路径
+  fold_path <- file.path(clinical_base_path, paste0("fold_", fold_id))
+  train_path <- file.path(fold_path, "train", "g2_survival")
+  test_path <- file.path(fold_path, "test", "g2_survival")
+
+  # 尝试读取
+  try({
+    # 加载训练集
+    lp_train <- readRDS(file.path(train_path, paste0("lp_train_q_4_fold_", fold_id, "_train.RDS")))
+    clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_q_4_fold_", fold_id, "_train.RDS")))
+    
+    # 加载测试集
+    lp_test <- readRDS(file.path(test_path, paste0("lp_test_q_4_fold_", fold_id, "_test.RDS")))
+    clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_q_4_fold_", fold_id, "_test.RDS")))
+    
+    # 计算 C-index
+    c_train <- concordance(Surv(OSmonth, Patientstatus) ~ lp_train, data = clinical_df_train, reverse = TRUE)$concordance
+    c_test <- concordance(Surv(OSmonth, Patientstatus) ~ lp_test, data = clinical_df_test, reverse = TRUE)$concordance
+    
+    # 记录
+    cindex_results <- rbind(cindex_results, data.frame(
+      Fold = fold_id,
+      Cindex_Train = round(c_train, 4),
+      Cindex_Test = round(c_test, 4)
+    ))
+    
+    cat("✅ Fold", fold_id, " - Train:", round(c_train, 4), "| Test:", round(c_test, 4), "\n")
+    
+  }, silent = TRUE)
+}
+
+# 展示结果
+print(cindex_results)
+
+# 可选：保存为 CSV 文件
+# write.csv(cindex_results, file = file.path(clinical_base_path, "cindex_q4.csv"), row.names = FALSE)
+
+```
+
+
+```{r}
+library(survival)
+library(dplyr)
+
+# === 根目录（包含 q_2, q_3, q_4 ...） ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+
+# 找到所有 q_* 文件夹
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 存储所有结果
+cindex_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Train = numeric(),
+  CI95_Lower_Train = numeric(),
+  CI95_Upper_Train = numeric(),
+  Cindex_Test = numeric(),
+  CI95_Lower_Test = numeric(),
+  CI95_Upper_Test = numeric()
+)
+
+# === 循环每个 q_n ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)   # e.g. q_4
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # 遍历 5 个 fold
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "...\n")
+    
+    # 构造路径
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取训练集 & 测试集 ===
+      lp_train <- readRDS(file.path(train_path, paste0("lp_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # === 计算 Train C-index + CI ===
+      surv_train <- Surv(clinical_df_train$OSmonth, clinical_df_train$Patientstatus)
+      concord_train <- concordance(surv_train ~ lp_train, reverse = TRUE)
+      c_train <- concord_train$concordance
+      se_train <- concord_train$std.err
+      ci_train <- c(
+        lower = c_train - 1.96 * se_train,
+        upper = c_train + 1.96 * se_train
+      )
+      
+      # === 计算 Test C-index + CI ===
+      surv_test <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      concord_test <- concordance(surv_test ~ lp_test, reverse = TRUE)
+      c_test <- concord_test$concordance
+      se_test <- concord_test$std.err
+      ci_test <- c(
+        lower = c_test - 1.96 * se_test,
+        upper = c_test + 1.96 * se_test
+      )
+      
+      # === 记录结果 ===
+      cindex_results <- rbind(
+        cindex_results,
+        data.frame(
+          Q_Value = q_name,
+          Fold = fold_id,
+          Cindex_Train = round(c_train, 4),
+          CI95_Lower_Train = round(ci_train["lower"], 4),
+          CI95_Upper_Train = round(ci_train["upper"], 4),
+          Cindex_Test = round(c_test, 4),
+          CI95_Lower_Test = round(ci_test["lower"], 4),
+          CI95_Upper_Test = round(ci_test["upper"], 4)
+        )
+      )
+      
+      cat("✅", q_name, "- Fold", fold_id, 
+          "| Train:", round(c_train, 4), sprintf("(%.3f~%.3f)", ci_train["lower"], ci_train["upper"]),
+          "| Test:", round(c_test, 4), sprintf("(%.3f~%.3f)", ci_test["lower"], ci_test["upper"]), "\n")
+      
+    }, silent = TRUE)
+  }
+}
+
+# === 按 Q_Value + Fold 展示结果 ===
+print(cindex_results)
+
+# === 计算每个 q 的平均 C-index ===
+summary_cindex <- cindex_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Train_C = mean(Cindex_Train, na.rm = TRUE),
+    Mean_Test_C = mean(Cindex_Test, na.rm = TRUE),
+    .groups = "drop"
+  )
+cat("\n📊 Summary mean C-index by q_n:\n")
+print(summary_cindex)
+
+# === 保存到 CSV（可选） ===
+# write.csv(cindex_results, file.path(clinical_root, "cindex_all_q.csv"), row.names = FALSE)
+```
+
+```{r}
+# BSNMani model with clinical covariates (age) and lambda
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output/"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果表
+final_result_list <- list()
+
+# bootstrap 函数
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 主循环
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  # 合并所有 test folds
+  df_all <- data.frame()
+  rss_vec <- c(); rmse_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # 加载数据
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      
+      # 构建 Cox 模型：age + lambda
+      lambda_cols <- grep("^lambda_", names(clinical_df_train), value = TRUE)
+      cox_formula <- as.formula(paste("Surv(OSmonth, Patientstatus) ~ clinical_type + grade + age +", paste(lambda_cols, collapse = " + ")))
+      mod <- coxph(cox_formula, data = clinical_df_train)
+
+      # ✅ 打印系数
+      cat("🧮 Coefficients for", q_name, "Fold", fold_id, ":\n")
+      print(round(coef(mod), 4))
+
+      # 合并预测值
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # 评估指标：基于 test
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      rmse_vec  <- c(rmse_vec, sqrt(mean((lp_test - clinical_df_test$OSmonth)^2)))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec   <- c(aic_vec, AIC(cox_model))
+      bic_vec   <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+  
+  # 跳过空数据
+  if (nrow(df_all) == 0) next
+  
+  # ✅ Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+  
+  # ✅ Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # ✅ Log-rank 分组
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # ✅ 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_RMSE = round(mean(rmse_vec), 4),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q_x 的结果
+final_df <- bind_rows(final_result_list)
+
+# 打印最终结果表格
+print(final_df)
+```
+
+```{r}
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果列表
+final_result_list <- list()
+
+# bootstrap 函数定义
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 遍历所有 q_x 文件夹
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  df_all <- data.frame()
+  rss_vec <- c(); rmse_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # 加载数据
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+
+      # 构建 baseline 模型（仅用 age）
+      mod_baseline <- coxph(Surv(OSmonth, Patientstatus) ~ age + clinical_type + grade, data = clinical_df_train)
+
+      # 预测并收集
+      lp_test <- predict(mod_baseline, newdata = clinical_df_test, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # 单 fold 拟合指标
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      rmse_vec  <- c(rmse_vec, sqrt(mean((lp_test - clinical_df_test$OSmonth)^2)))  # ✅ 新增 RMSE
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec    <- c(aic_vec, AIC(cox_model))
+      bic_vec    <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+  
+  # Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+
+  # Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # Log-rank 测试
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_RMSE = round(mean(rmse_vec), 4),  # ✅ 添加到汇总输出
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q 的结果并输出
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+# # 保存 CSV
+# write.csv(final_df, file = file.path(clinical_root, "final_model_summary_baseline_age_only.csv"), row.names = FALSE)
+```
+
+
+test dataset
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 根目录 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === bootstrap 函数计算 C-index ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# === 存储最终结果（fold级别指标 + pooled logrankp）===
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric(),
+  CI_Lower = numeric(),
+  CI_Upper = numeric(),
+  RSS_Test = numeric(),
+  RMSE_Test = numeric(),
+  LogLik_Test = numeric(),
+  AIC_Test = numeric(),
+  BIC_Test = numeric()
+)
+
+# === 最终 q 级别 pooled logrank 结果 ===
+pooled_logrank_results <- data.frame(
+  Q_Value = character(),
+  Pooled_LogRankP = character()
+)
+
+# === 主循环 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # ✅ 用于合并该 q 的所有 test folds
+  df_all_test_q <- data.frame()
+  
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "...\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取 test 数据 ===
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # === 生存对象 ===
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      
+      # === 计算 Test C-index（fold级别）===
+      cindex_fold <- concordance(surv_obj ~ lp_test, reverse = TRUE)$concordance
+      
+      # === Bootstrap CI for fold ===
+      df_fold_test <- clinical_df_test
+      df_fold_test$lp <- lp_test
+      set.seed(123)
+      boot_res <- boot(df_fold_test, statistic = cindex_fn, R = 500)
+      ci_fold <- tryCatch({
+        boot.ci(boot_res, type = "perc")$percent[4:5]
+      }, error = function(e) c(NA, NA))
+      
+      # === Cox 模型评估 ===
+      df_model <- df_fold_test
+      cox_lp_model <- coxph(surv_obj ~ lp, data = df_model)
+      rss <- sum((lp_test - mean(lp_test))^2)
+      rmse <- sqrt(mean((lp_test - clinical_df_test$OSmonth)^2))
+      loglik <- as.numeric(logLik(cox_lp_model))
+      aic <- AIC(cox_lp_model)
+      bic <- BIC(cox_lp_model)
+      
+      # === 存储 fold 结果（logrank不再这里算）===
+      model_fitness_results <- rbind(model_fitness_results, data.frame(
+        Q_Value = q_name,
+        Fold = fold_id,
+        Cindex_Test = round(cindex_fold, 4),
+        CI_Lower = round(ci_fold[1], 4),
+        CI_Upper = round(ci_fold[2], 4),
+        RSS_Test = round(rss, 4),
+        RMSE_Test = round(rmse, 4),
+        LogLik_Test = round(loglik, 4),
+        AIC_Test = round(aic, 2),
+        BIC_Test = round(bic, 2)
+      ))
+      
+      # ✅ 累积 test 样本（后面 pooled logrank用）
+      df_all_test_q <- rbind(df_all_test_q, df_fold_test)
+      
+      cat("✅", q_name, "- Fold", fold_id, 
+          "| C-index:", round(cindex_fold, 4), 
+          sprintf("(%.3f~%.3f)", ci_fold[1], ci_fold[2]), "\n")
+      
+    }, silent = TRUE)
+  }
+  
+  # ✅ q 级别 pooled test logrank（与 KM 图一致）
+  if (nrow(df_all_test_q) > 0) {
+    df_all_test_q$risk_group <- cut(
+      df_all_test_q$lp,
+      breaks = quantile(df_all_test_q$lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+      include.lowest = TRUE,
+      labels = c("Low risk", "Medium Risk", "High risk")
+    )
+    
+    surv_obj_all <- Surv(df_all_test_q$OSmonth, df_all_test_q$Patientstatus)
+    survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_all_test_q)
+    logrank_p_q <- pchisq(survdiff_all$chisq, df = 2, lower.tail = FALSE)
+    logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+    
+    pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+      Q_Value = q_name,
+      Pooled_LogRankP = logrank_p_fmt
+    ))
+    
+    cat("🔵", q_name, "pooled test logrank p =", logrank_p_fmt, "\n")
+  }
+}
+
+# === 汇总每个 q_x 的fold平均（不包含logrank） ===
+summary_fitness <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4),
+    Mean_CI_Lower = round(mean(CI_Lower, na.rm = TRUE), 4),
+    Mean_CI_Upper = round(mean(CI_Upper, na.rm = TRUE), 4),
+    Mean_RSS = round(mean(RSS_Test, na.rm = TRUE), 2),
+    Mean_RMSE = round(mean(RMSE_Test, na.rm = TRUE), 2),
+    Mean_LogLik = round(mean(LogLik_Test, na.rm = TRUE), 2),
+    Mean_AIC = round(mean(AIC_Test, na.rm = TRUE), 2),
+    Mean_BIC = round(mean(BIC_Test, na.rm = TRUE), 2)
+  ) %>%
+  left_join(pooled_logrank_results, by = "Q_Value")  # ✅ 合并 pooled logrank p
+
+cat("\n📊 Summary of Fold-Average Metrics + q级别 pooled logrank:\n")
+print(summary_fitness)
+
+
+```
+test dataset logrankp 2 groups(3choose2)
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 根目录 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === bootstrap 函数计算 C-index ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# === 存储 fold级别结果（只C-index，后面求均值）===
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric()
+)
+
+# === 存储 q级别 pooled logrank 结果（High vs Low）===
+pooled_logrank_results <- data.frame(
+  Q_Value = character(),
+  Pooled_LogRankP = character()
+)
+
+# === 主循环遍历 q=2~8 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # ✅ 合并该 q 的所有 test folds
+  df_all_test_q <- data.frame()
+  
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "...\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取 test 数据 ===
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # === 生存对象 ===
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      
+      # === 计算 Test C-index（fold级别）===
+      cindex_fold <- concordance(surv_obj ~ lp_test, reverse = TRUE)$concordance
+      
+      # === 保存 fold 级别结果（后面算均值用）===
+      model_fitness_results <- rbind(model_fitness_results, data.frame(
+        Q_Value = q_name,
+        Fold = fold_id,
+        Cindex_Test = round(cindex_fold, 4)
+      ))
+      
+      # ✅ 累积 test 样本（后面 pooled logrank用）
+      df_fold_test <- clinical_df_test
+      df_fold_test$lp <- lp_test
+      df_all_test_q <- rbind(df_all_test_q, df_fold_test)
+      
+      cat("✅", q_name, "- Fold", fold_id, 
+          "| C-index:", round(cindex_fold, 4), "\n")
+      
+    }, silent = TRUE)
+  }
+  
+  # ✅ q 级别 pooled test logrank（只比较 High vs Low）
+  if (nrow(df_all_test_q) > 0) {
+    # 先按三分位数分组
+    qtiles <- quantile(df_all_test_q$lp, probs = c(1/3, 2/3), na.rm = TRUE)
+    df_all_test_q$risk_group_full <- cut(
+      df_all_test_q$lp,
+      breaks = c(-Inf, qtiles[1], qtiles[2], Inf),
+      labels = c("Low", "Medium", "High"),
+      include.lowest = TRUE
+    )
+    
+    # 只保留 Low & High
+    df_two_groups <- subset(df_all_test_q, risk_group_full %in% c("Low", "High"))
+    df_two_groups$risk_group <- factor(df_two_groups$risk_group_full, levels = c("Low", "High"))
+    
+    if (length(unique(df_two_groups$risk_group)) == 2) {
+      surv_obj_all <- Surv(df_two_groups$OSmonth, df_two_groups$Patientstatus)
+      survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_two_groups)
+      logrank_p_q <- pchisq(survdiff_all$chisq, df = 1, lower.tail = FALSE)  # df=1 因为两组
+      logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+      
+      pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+        Q_Value = q_name,
+        Pooled_LogRankP = logrank_p_fmt
+      ))
+      
+      cat("🔵", q_name, "pooled test logrank p (High vs Low) =", logrank_p_fmt, "\n")
+    } else {
+      cat("⚠️", q_name, "没有足够的 Low/High 组可用于 logrank\n")
+      pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+        Q_Value = q_name,
+        Pooled_LogRankP = NA
+      ))
+    }
+  }
+}
+
+# === 汇总每个 q_x 的fold平均 C-index 并合并 pooled logrank ===
+summary_fitness <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4)
+  ) %>%
+  left_join(pooled_logrank_results, by = "Q_Value")  # ✅ 合并 pooled logrank p
+
+cat("\n📊 Summary (Mean C-index + High vs Low pooled logrank p):\n")
+print(summary_fitness)
+
+```
+
+
+test dataset logrankp 2 groups(high low直接分)
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 根目录 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === bootstrap 函数计算 C-index ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# === 存储 fold级别结果（只C-index，后面求均值）===
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric()
+)
+
+# === 存储 q级别 pooled logrank 结果（High vs Low by median）===
+pooled_logrank_results <- data.frame(
+  Q_Value = character(),
+  Pooled_LogRankP = character()
+)
+
+# === 主循环遍历 q=2~8 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # ✅ 合并该 q 的所有 test folds
+  df_all_test_q <- data.frame()
+  
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "...\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取 test 数据 ===
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # === 生存对象 ===
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      
+      # === 计算 Test C-index（fold级别）===
+      cindex_fold <- concordance(surv_obj ~ lp_test, reverse = TRUE)$concordance
+      
+      # === 保存 fold 级别结果（后面算均值用）===
+      model_fitness_results <- rbind(model_fitness_results, data.frame(
+        Q_Value = q_name,
+        Fold = fold_id,
+        Cindex_Test = round(cindex_fold, 4)
+      ))
+      
+      # ✅ 累积 test 样本（后面 pooled logrank用）
+      df_fold_test <- clinical_df_test
+      df_fold_test$lp <- lp_test
+      df_all_test_q <- rbind(df_all_test_q, df_fold_test)
+      
+      cat("✅", q_name, "- Fold", fold_id, 
+          "| C-index:", round(cindex_fold, 4), "\n")
+      
+    }, silent = TRUE)
+  }
+  
+  # ✅ q 级别 pooled test logrank（直接 High vs Low by median）
+  if (nrow(df_all_test_q) > 0) {
+    # 直接用中位数切分
+    median_cut <- median(df_all_test_q$lp, na.rm = TRUE)
+    df_all_test_q$risk_group <- ifelse(df_all_test_q$lp <= median_cut, "Low", "High")
+    df_all_test_q$risk_group <- factor(df_all_test_q$risk_group, levels = c("Low", "High"))
+    
+    if (length(unique(df_all_test_q$risk_group)) == 2) {
+      surv_obj_all <- Surv(df_all_test_q$OSmonth, df_all_test_q$Patientstatus)
+      survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_all_test_q)
+      
+      logrank_p_q <- pchisq(survdiff_all$chisq, df = 1, lower.tail = FALSE)  # 2组 → df=1
+      logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+      
+      pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+        Q_Value = q_name,
+        Pooled_LogRankP = logrank_p_fmt
+      ))
+      
+      cat("🔵", q_name, "pooled test logrank p (High vs Low by median) =", logrank_p_fmt, "\n")
+    } else {
+      cat("⚠️", q_name, "没有足够的 Low/High 组可用于 logrank\n")
+      pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+        Q_Value = q_name,
+        Pooled_LogRankP = NA
+      ))
+    }
+  }
+}
+
+# === 汇总每个 q_x 的fold平均 C-index 并合并 pooled logrank ===
+summary_fitness <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4)
+  ) %>%
+  left_join(pooled_logrank_results, by = "Q_Value")  # ✅ 合并 pooled logrank p
+
+cat("\n📊 Summary (Mean C-index + High vs Low pooled logrank p by median cut):\n")
+print(summary_fitness)
+
+```
+
+test dataset(2 groups, 5cvs)
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 根目录 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === 计算 fold级别 C-index 和 logrank p-value 的存储表 ===
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric(),
+  LogRankP_Fold = numeric()
+)
+
+# === 存储 q级别 pooled logrank 结果（High vs Low by median）===
+pooled_logrank_results <- data.frame(
+  Q_Value = character(),
+  Pooled_LogRankP = character()
+)
+
+# === 主循环遍历 q=2~8 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # ✅ 合并该 q 的所有 test folds（用于 pooled logrank）
+  df_all_test_q <- data.frame()
+  
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "...\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取 test 数据 ===
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # === 生存对象 ===
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      
+      # === 计算 Test C-index（fold级别）===
+      cindex_fold <- concordance(surv_obj ~ lp_test, reverse = TRUE)$concordance
+      
+      # === 计算 Fold 内 logrank p（按中位数切分 High/Low）
+      median_cut_fold <- median(lp_test, na.rm = TRUE)
+      clinical_df_test$risk_group <- ifelse(lp_test <= median_cut_fold, "Low", "High")
+      clinical_df_test$risk_group <- factor(clinical_df_test$risk_group, levels = c("Low", "High"))
+      
+      if(length(unique(clinical_df_test$risk_group)) == 2){
+        survdiff_fold <- survdiff(surv_obj ~ risk_group, data = clinical_df_test)
+        logrank_p_fold <- pchisq(survdiff_fold$chisq, df = 1, lower.tail = FALSE)
+      } else {
+        logrank_p_fold <- NA
+      }
+      
+      # === 保存 fold 级别结果（C-index + logrank p）===
+      model_fitness_results <- rbind(model_fitness_results, data.frame(
+        Q_Value = q_name,
+        Fold = fold_id,
+        Cindex_Test = round(cindex_fold, 4),
+        LogRankP_Fold = logrank_p_fold
+      ))
+      
+      # ✅ 累积 test 样本（后面 pooled logrank用）
+      df_fold_test <- clinical_df_test
+      df_fold_test$lp <- lp_test
+      df_all_test_q <- rbind(df_all_test_q, df_fold_test)
+      
+      cat("✅", q_name, "- Fold", fold_id, 
+          "| C-index:", round(cindex_fold, 4),
+          "| logrank p:", ifelse(is.na(logrank_p_fold), "NA", signif(logrank_p_fold, 3)), "\n")
+      
+    }, silent = TRUE)
+  }
+  
+  # ✅ q 级别 pooled test logrank（直接 High vs Low by median）
+  if (nrow(df_all_test_q) > 0) {
+    # 直接用中位数切分
+    median_cut <- median(df_all_test_q$lp, na.rm = TRUE)
+    df_all_test_q$risk_group <- ifelse(df_all_test_q$lp <= median_cut, "Low", "High")
+    df_all_test_q$risk_group <- factor(df_all_test_q$risk_group, levels = c("Low", "High"))
+    
+    if (length(unique(df_all_test_q$risk_group)) == 2) {
+      surv_obj_all <- Surv(df_all_test_q$OSmonth, df_all_test_q$Patientstatus)
+      survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_all_test_q)
+      
+      logrank_p_q <- pchisq(survdiff_all$chisq, df = 1, lower.tail = FALSE)  # 2组 → df=1
+      logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+      
+      pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+        Q_Value = q_name,
+        Pooled_LogRankP = logrank_p_fmt
+      ))
+      
+      cat("🔵", q_name, "pooled test logrank p (High vs Low by median) =", logrank_p_fmt, "\n")
+    } else {
+      cat("⚠️", q_name, "没有足够的 Low/High 组可用于 logrank\n")
+      pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+        Q_Value = q_name,
+        Pooled_LogRankP = NA
+      ))
+    }
+  }
+}
+
+# === 汇总每个 q_x 的fold平均 C-index、logrank范围并合并 pooled logrank ===
+summary_fitness <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4),
+    # ✅ 新增 logrank 范围
+    LogRankP_min = signif(min(LogRankP_Fold, na.rm = TRUE), 3),
+    LogRankP_median = signif(median(LogRankP_Fold, na.rm = TRUE), 3),
+    LogRankP_max = signif(max(LogRankP_Fold, na.rm = TRUE), 3)
+  ) %>%
+  left_join(pooled_logrank_results, by = "Q_Value")  # ✅ 合并 pooled logrank p
+
+cat("\n📊 Summary (Mean C-index + fold logrank范围 + pooled logrank):\n")
+print(summary_fitness)
+
+# === 可选：存成 csv 文件 ===
+write.csv(model_fitness_results, "fold_level_results.csv", row.names = FALSE)
+write.csv(summary_fitness, "summary_q_results.csv", row.names = FALSE)
+
+# === 可选：生成 LaTeX 表格 ===
+library(knitr)
+library(kableExtra)
+kable(summary_fitness, format = "latex", booktabs = TRUE,
+      caption = "Mean C-index, Log-rank P-value ranges across 5 folds, and pooled log-rank p-value") %>%
+  kable_styling(latex_options = c("striped", "hold_position"))
+
+```
+
+```{r}
+library(survival)
+library(dplyr)
+
+# === 只跑一个指定的 q ===
+q_name <- "q_8"  # 可以换成你想跑的 q
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_path <- file.path(clinical_root, q_name)
+
+# 存储 fold 级别结果
+model_fitness_results <- data.frame(
+  Fold = integer(),
+  Cindex_Test = numeric()
+)
+
+# 用于 pooled logrank
+df_all_test_q <- data.frame()
+
+for (fold_id in 1:5) {
+  cat("\n============================\nFold", fold_id, "\n============================\n")
+  
+  fold_path <- file.path(q_path, paste0("fold_", fold_id))
+  test_path <- file.path(fold_path, "test", "g2_survival")
+  
+  # 读取 test 数据
+  clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+  lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+  
+  # 转字符防止因子问题
+  clinical_df_test$clinical_type <- trimws(as.character(clinical_df_test$clinical_type))
+  
+  # 打印 fold 内亚型信息
+  cat("Available subtypes:", unique(clinical_df_test$clinical_type), "\n")
+  cat("Count TripleNeg =", sum(clinical_df_test$clinical_type == "HR-HER2-"), "\n")
+  
+  # ✅ 先保存索引并同步过滤 df & lp_test
+  idx_keep <- clinical_df_test$clinical_type == "HR-HER2-"  # 这里保持筛选条件不变
+  clinical_df_test <- clinical_df_test[idx_keep, ]
+  lp_test <- lp_test[idx_keep]
+  
+  cat("After filtering TripleNeg, sample size =", nrow(clinical_df_test), "lp length =", length(lp_test), "\n")
+  
+  # 如果没有样本才跳过
+  if (nrow(clinical_df_test) == 0) {
+    cat("No TripleNeg patients in this fold.\n")
+    next
+  }
+  
+  # 绑定 lp 列
+  clinical_df_test$lp <- lp_test
+  
+  # 生存对象
+  surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+  
+  # 计算 C-index
+  cindex_fold <- concordance(surv_obj ~ lp, data = clinical_df_test, reverse = TRUE)$concordance
+  
+  # 保存结果
+  model_fitness_results <- rbind(model_fitness_results, data.frame(
+    Fold = fold_id,
+    Cindex_Test = round(cindex_fold, 4)
+  ))
+  
+  # 累积到 pooled logrank
+  df_all_test_q <- rbind(df_all_test_q, clinical_df_test)
+  
+  cat("✅ Fold", fold_id, "| TripleNeg C-index:", round(cindex_fold, 4), "\n")
+}
+
+# === pooled logrank test for this q ===
+if (nrow(df_all_test_q) > 0) {
+  df_all_test_q$risk_group <- cut(
+    df_all_test_q$lp,
+    breaks = quantile(df_all_test_q$lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+    include.lowest = TRUE,
+    labels = c("Low risk", "Medium Risk", "High risk")
+  )
+  
+  surv_obj_all <- Surv(df_all_test_q$OSmonth, df_all_test_q$Patientstatus)
+  survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_all_test_q)
+  logrank_p_q <- pchisq(survdiff_all$chisq, df = 2, lower.tail = FALSE)
+  logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+  
+  cat("\n🔵 q =", q_name, "TripleNeg pooled logrank p =", logrank_p_fmt, "\n")
+} else {
+  cat("\n⚠️ No TripleNeg patients for pooled logrank in", q_name, "\n")
+}
+
+# === 打印 fold 平均结果 ===
+if (nrow(model_fitness_results) > 0) {
+  mean_cindex <- mean(model_fitness_results$Cindex_Test, na.rm = TRUE)
+  cat("\nSummary for", q_name, "(TripleNeg only):\n")
+  print(model_fitness_results)
+  cat("\nMean C-index =", round(mean_cindex, 4), "\n")
+} else {
+  cat("\n⚠️ No valid folds for", q_name, "\n")
+}
+
+# # 路径替换成 fold4 的
+# fold_id <- 4
+# q_name <- "q_8"  # 你跑的 q
+# clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+# fold_path <- file.path(clinical_root, q_name, paste0("fold_", fold_id), "test", "g2_survival")
+# 
+# # 读取 fold4 的 test 数据
+# clinical_df_test <- readRDS(file.path(fold_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+# 
+# # 转字符防止因子问题
+# clinical_df_test$clinical_type <- trimws(as.character(clinical_df_test$clinical_type))
+# 
+# # 过滤 TripleNeg（即 HR-HER2-）
+# df_tnbc <- clinical_df_test %>% filter(clinical_type == "HR-HER2-")
+# 
+# # 查看状态分布
+# table(df_tnbc$Patientstatus)
+
+
+```
+
+TripleNeg single qvalue
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 只跑一个指定的 q ===
+q_name <- "q_8"  # 这里换成你想跑的 q
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_path <- file.path(clinical_root, q_name)
+
+# bootstrap 函数计算 C-index
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 存储 fold 级别结果
+model_fitness_results <- data.frame(
+  Fold = integer(),
+  Cindex_Test = numeric(),
+  CI_Lower = numeric(),
+  CI_Upper = numeric()
+)
+
+# 用于 pooled logrank
+df_all_test_q <- data.frame()
+
+for (fold_id in 1:5) {
+  cat("\n============================\nFold", fold_id, "\n============================\n")
+  
+  fold_path <- file.path(q_path, paste0("fold_", fold_id))
+  test_path <- file.path(fold_path, "test", "g2_survival")
+  
+  # 读取 test 数据
+  clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+  lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+  
+  # 转字符防止因子问题
+  clinical_df_test$clinical_type <- trimws(as.character(clinical_df_test$clinical_type))
+  
+  # 打印 fold 内亚型信息
+  cat("Available subtypes:", unique(clinical_df_test$clinical_type), "\n")
+  cat("Count HR-HER2- =", sum(clinical_df_test$clinical_type == "HR-HER2-"), "\n")
+  
+  # ✅ 先保存索引并同步过滤 df & lp_test
+  idx_keep <- clinical_df_test$clinical_type == "HR-HER2-"
+  clinical_df_test <- clinical_df_test[idx_keep, ]
+  lp_test <- lp_test[idx_keep]
+  
+  cat("After filtering, sample size =", nrow(clinical_df_test), "lp length =", length(lp_test), "\n")
+  
+  # 如果没有样本才跳过
+  if (nrow(clinical_df_test) == 0) {
+    cat("No HR-HER2- patients in this fold.\n")
+    next
+  }
+  
+  # 绑定 lp 列
+  clinical_df_test$lp <- lp_test
+  
+  # 生存对象
+  surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+  
+  # 计算 C-index
+  cindex_fold <- concordance(surv_obj ~ lp, data = clinical_df_test, reverse = TRUE)$concordance
+  
+  # Bootstrap CI
+  set.seed(123)
+  boot_res <- boot(clinical_df_test, statistic = cindex_fn, R = 300)
+  ci_fold <- tryCatch({
+    boot.ci(boot_res, type = "perc")$percent[4:5]
+  }, error = function(e) c(NA, NA))
+  
+  # 保存结果
+  model_fitness_results <- rbind(model_fitness_results, data.frame(
+    Fold = fold_id,
+    Cindex_Test = round(cindex_fold, 4),
+    CI_Lower = round(ci_fold[1], 4),
+    CI_Upper = round(ci_fold[2], 4)
+  ))
+  
+  # 累积到 pooled logrank
+  df_all_test_q <- rbind(df_all_test_q, clinical_df_test)
+  
+  cat("✅ Fold", fold_id, "| HR-HER2- C-index:", round(cindex_fold, 4),
+      "(", round(ci_fold[1], 4), "~", round(ci_fold[2], 4), ")\n")
+}
+
+# === pooled logrank test for this q ===
+if (nrow(df_all_test_q) > 0) {
+  df_all_test_q$risk_group <- cut(
+    df_all_test_q$lp,
+    breaks = quantile(df_all_test_q$lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+    include.lowest = TRUE,
+    labels = c("Low risk", "Medium Risk", "High risk")
+  )
+  
+  surv_obj_all <- Surv(df_all_test_q$OSmonth, df_all_test_q$Patientstatus)
+  survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_all_test_q)
+  logrank_p_q <- pchisq(survdiff_all$chisq, df = 2, lower.tail = FALSE)
+  logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+  
+  cat("\n🔵 q =", q_name, "pooled logrank p =", logrank_p_fmt, "\n")
+} else {
+  cat("\n⚠️ No HR-HER2- patients for pooled logrank in", q_name, "\n")
+}
+
+# === 打印 fold 平均结果 ===
+if (nrow(model_fitness_results) > 0) {
+  mean_cindex <- mean(model_fitness_results$Cindex_Test, na.rm = TRUE)
+  cat("\nSummary for", q_name, ":\n")
+  print(model_fitness_results)
+  cat("\nMean C-index =", round(mean_cindex, 4), "\n")
+} else {
+  cat("\n⚠️ No valid folds for", q_name, "\n")
+}
+
+table(df_all_test_q$clinical_type)
+sum(df_all_test_q$clinical_type == "HR-HER2-")
+lapply(1:5, function(i) table(df_all_test_q$core %in% folds[[i]] & df_all_test_q$clinical_type))
+
+```
+
+clinical_type allq
+```{r}
+library(survival)
+library(dplyr)
+
+# === 根目录 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/output_selected2/BSNMani_Project/IMC_BC/BSNMani"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 存储所有 fold 级别结果
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric()
+)
+
+# 存储 pooled logrank 结果
+pooled_logrank_results <- data.frame(
+  Q_Value = character(),
+  Pooled_LogRankP = character()
+)
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\nProcessing", q_name, "\n============================\n")
+  
+  df_all_test_q <- data.frame()  # 每个 q 累积所有 fold
+  
+  for (fold_id in 1:5) {
+    cat("\n----- Fold", fold_id, "-----\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+    
+    # 读取 test 数据
+    clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+    lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+    
+    # 转字符防止因子问题
+    clinical_df_test$clinical_type <- trimws(as.character(clinical_df_test$clinical_type))
+    
+    # 打印 fold 内亚型信息
+    cat("Available subtypes:", unique(clinical_df_test$clinical_type), "\n")
+    cat("Count TripleNeg =", sum(clinical_df_test$clinical_type == "HR-HER2-"), "\n")
+    
+    # ✅ 先保存索引并同步过滤 df & lp_test
+    idx_keep <- clinical_df_test$clinical_type == "HR-HER2-"
+    clinical_df_test <- clinical_df_test[idx_keep, ]
+    lp_test <- lp_test[idx_keep]
+    
+    cat("After filtering TripleNeg, sample size =", nrow(clinical_df_test), 
+        "lp length =", length(lp_test), "\n")
+    
+    # 如果没有样本才跳过
+    if (nrow(clinical_df_test) == 0) {
+      cat("No TripleNeg patients in this fold.\n")
+      next
+    }
+    
+    # 绑定 lp 列
+    clinical_df_test$lp <- lp_test
+    
+    # 生存对象
+    surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+    
+    # 计算 C-index
+    cindex_fold <- concordance(surv_obj ~ lp, data = clinical_df_test, reverse = TRUE)$concordance
+    
+    # 保存 fold 结果
+    model_fitness_results <- rbind(model_fitness_results, data.frame(
+      Q_Value = q_name,
+      Fold = fold_id,
+      Cindex_Test = round(cindex_fold, 4)
+    ))
+    
+    # 累积 fold 数据，用于 pooled logrank
+    df_all_test_q <- rbind(df_all_test_q, clinical_df_test)
+    
+    cat("✅", q_name, "- Fold", fold_id, "| TripleNeg C-index:", round(cindex_fold, 4), "\n")
+  }
+  
+  # === 每个 q 的 pooled logrank test ===
+  if (nrow(df_all_test_q) > 0) {
+    df_all_test_q$risk_group <- cut(
+      df_all_test_q$lp,
+      breaks = quantile(df_all_test_q$lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+      include.lowest = TRUE,
+      labels = c("Low risk", "Medium Risk", "High risk")
+    )
+    
+    surv_obj_all <- Surv(df_all_test_q$OSmonth, df_all_test_q$Patientstatus)
+    survdiff_all <- survdiff(surv_obj_all ~ risk_group, data = df_all_test_q)
+    logrank_p_q <- pchisq(survdiff_all$chisq, df = 2, lower.tail = FALSE)
+    logrank_p_fmt <- formatC(logrank_p_q, format = "e", digits = 2)
+    
+    pooled_logrank_results <- rbind(pooled_logrank_results, data.frame(
+      Q_Value = q_name,
+      Pooled_LogRankP = logrank_p_fmt
+    ))
+    
+    cat("\n🔵 q =", q_name, "TripleNeg pooled logrank p =", logrank_p_fmt, "\n")
+  } else {
+    cat("\n⚠️ No TripleNeg patients for pooled logrank in", q_name, "\n")
+  }
+}
+
+# === 汇总每个 q 的 fold 平均 + pooled logrank ===
+summary_fitness <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4)
+  ) %>%
+  left_join(pooled_logrank_results, by = "Q_Value")
+
+cat("\n📊 Summary for ALL q (TripleNeg only):\n")
+print(summary_fitness)
+
+# === 将 fold 级别结果 pivot_wider 成列 ===
+library(tidyr)
+
+# 每个 q_value 的 fold C-index 展开成列
+cindex_wide <- model_fitness_results %>%
+  mutate(Fold = paste0("Fold", Fold)) %>%
+  tidyr::pivot_wider(
+    names_from = Fold,
+    values_from = Cindex_Test
+  )
+
+# 再把 pooled logrank p 合并进去
+final_table <- cindex_wide %>%
+  left_join(pooled_logrank_results, by = "Q_Value")
+
+# 打印最终表格
+cat("\n📊 ===== Final Table: Each q_value, fold C-index & pooled logrank p =====\n")
+print(final_table)
+
+# 如果想保存成 CSV 方便看
+# write.csv(final_table, "C:/Users/17790/Desktop/BSNMANi/BC/TripleNeg_Cindex_Logrank.csv", row.names = FALSE)
+
+```
+
+classification
+```{r}
+library(e1071)
+library(dplyr)
+
+# 根目录和 q 值范围
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/output_selected2/BSNMani_Project/IMC_BC/BSNMani"
+q_values <- paste0("q_", 2:8)
+
+# 记录结果
+svm_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Train_Acc = numeric(),
+  Test_Acc = numeric()
+)
+
+# 遍历每个 q
+for (q in q_values) {
+  cat("\n==============================\nProcessing", q, "\n==============================\n")
+  
+  q_path <- file.path(clinical_root, q)
+  
+  for (fold_id in 1:5) {
+    cat("\n▶️ Fold", fold_id, "\n")
+    
+    # 文件路径
+    train_path <- file.path(q_path, paste0("fold_", fold_id), "train", "g2_survival")
+    test_path  <- file.path(q_path, paste0("fold_", fold_id), "test", "g2_survival")
+    
+    lp_train_file <- file.path(train_path, paste0("lp_train_", q, "_fold_", fold_id, "_train.RDS"))
+    lp_test_file  <- file.path(test_path,  paste0("lp_test_",  q, "_fold_", fold_id, "_test.RDS"))
+    
+    clinical_train_file <- file.path(train_path, paste0("clinical_df_train_", q, "_fold_", fold_id, "_train.RDS"))
+    clinical_test_file  <- file.path(test_path,  paste0("clinical_df_test_",  q, "_fold_", fold_id, "_test.RDS"))
+    
+    # 加载数据
+    lp_train <- readRDS(lp_train_file)
+    lp_test <- readRDS(lp_test_file)
+    clinical_train <- readRDS(clinical_train_file)
+    clinical_test <- readRDS(clinical_test_file)
+    
+    # 筛选 HR-HER2-
+    idx_train <- clinical_train$clinical_type == "HR-HER2-"
+    idx_test <- clinical_test$clinical_type == "HR-HER2-"
+    
+    lp_train <- lp_train[idx_train]
+    lp_test <- lp_test[idx_test]
+    
+    y_train <- clinical_train$Patientstatus[idx_train]
+    y_test <- clinical_test$Patientstatus[idx_test]
+    
+    # 🧪 检查数据内容
+    cat("✅ Checking:", q, "- Fold", fold_id, "\n")
+    cat("🔗 lp_train_file:", lp_train_file, "\n")
+    cat("🔗 clinical_train_file:", clinical_train_file, "\n")
+    cat("📦 Train samples =", length(lp_train),
+        "| Unique lp =", length(unique(lp_train)),
+        "| Dead =", sum(y_train == 1),
+        "| Alive =", sum(y_train == 0), "\n")
+    cat("🔍 lp_train summary:\n")
+    print(summary(lp_train))
+    cat("🔍 y_train table:\n")
+    print(table(y_train))
+    cat("-----------------------------------------------------\n")
+    
+    # 检查是否有足够样本
+    if (length(lp_train) < 10 || length(unique(y_train)) < 2) {
+      cat("⚠️ Skipped:", q, "- Fold", fold_id, "(not enough data)\n")
+      next
+    }
+    
+    # 训练 SVM
+    df_train <- data.frame(lp = lp_train, y = as.factor(y_train))
+    svm_model <- svm(y ~ lp, data = df_train, kernel = "linear")
+    
+    # 预测
+    pred_train <- predict(svm_model, newdata = data.frame(lp = lp_train))
+    pred_test <- predict(svm_model, newdata = data.frame(lp = lp_test))
+    
+    acc_train <- mean(pred_train == y_train)
+    acc_test <- mean(pred_test == y_test)
+    
+    # 保存结果
+    svm_results <- rbind(svm_results, data.frame(
+      Q_Value = q,
+      Fold = fold_id,
+      Train_Acc = round(acc_train, 4),
+      Test_Acc = round(acc_test, 4)
+    ))
+    
+    cat("✅", q, "- Fold", fold_id, "| Train Acc:", round(acc_train, 4), "| Test Acc:", round(acc_test, 4), "\n")
+  }
+}
+
+# 汇总平均准确率
+library(dplyr)
+svm_summary <- svm_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Avg_Train_Acc = round(mean(Train_Acc, na.rm = TRUE), 4),
+    Avg_Test_Acc = round(mean(Test_Acc, na.rm = TRUE), 4)
+  )
+
+cat("\n📊 Final Summary:\n")
+print(svm_summary)
+
+# 可选：保存结果z
+# write.csv(svm_results, "svm_accuracy_folds.csv", row.names = FALSE)
+# write.csv(svm_summary, "svm_accuracy_summary.csv", row.names = FALSE)
+
+```
+
+
+<!-- clinical_type allq-selected fold -->
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 根目录 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/10fold_1"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === 定义 bootstrap 函数 ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+logrank_fn <- function(data, indices) {
+  d <- data[indices, ]
+  d$risk_group <- cut(
+    d$lp,
+    breaks = quantile(d$lp, probs = c(0, 0.5, 1), na.rm = TRUE),
+    include.lowest = TRUE,
+    labels = c("Low", "High")
+  )
+  surv_obj <- Surv(d$OSmonth, d$Patientstatus)
+  pval <- tryCatch({
+    survdiff_obj <- survdiff(surv_obj ~ risk_group, data = d)
+    pchisq(survdiff_obj$chisq, df = 1, lower.tail = FALSE)
+  }, error = function(e) NA)
+  return(pval)
+}
+
+# === 初始化结果表格 ===
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric(),
+  Cindex_CI_Lower = numeric(),
+  Cindex_CI_Upper = numeric(),
+  Logrank_P = numeric(),
+  Logrank_CI_Lower = numeric(),
+  Logrank_CI_Upper = numeric()
+)
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\nProcessing", q_name, "\n============================\n")
+
+  for (fold_id in 1:10) {
+    cat("\n----- Fold", fold_id, "-----\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+    
+    clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+    lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+    
+    clinical_df_test$clinical_type <- trimws(as.character(clinical_df_test$clinical_type))
+    idx_keep <- clinical_df_test$clinical_type == "HR-HER2-"
+    clinical_df_test <- clinical_df_test[idx_keep, ]
+    lp_test <- lp_test[idx_keep]
+    
+    cat("After filtering TripleNeg, sample size =", nrow(clinical_df_test), "\n")
+    clinical_df_test$lp <- lp_test
+    
+    surv_obj <- tryCatch(Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus), error = function(e) NA)
+
+    cindex_value <- tryCatch(
+      concordance(surv_obj ~ lp, data = clinical_df_test, reverse = TRUE)$concordance,
+      error = function(e) NA
+    )
+    boot_cindex <- tryCatch(boot(clinical_df_test, statistic = cindex_fn, R = 1000), error = function(e) NA)
+    ci_cindex <- tryCatch(boot.ci(boot_cindex, type = "perc")$percent[4:5], error = function(e) c(NA, NA))
+
+    logrank_p <- logrank_fn(clinical_df_test, 1:nrow(clinical_df_test))
+    boot_logrank <- tryCatch(boot(clinical_df_test, statistic = logrank_fn, R = 1000), error = function(e) NA)
+    ci_logrank <- tryCatch(boot.ci(boot_logrank, type = "perc")$percent[4:5], error = function(e) c(NA, NA))
+
+    model_fitness_results <- rbind(model_fitness_results, data.frame(
+      Q_Value = q_name,
+      Fold = fold_id,
+      Cindex_Test = round(cindex_value, 4),
+      Cindex_CI_Lower = round(ci_cindex[1], 4),
+      Cindex_CI_Upper = round(ci_cindex[2], 4),
+      Logrank_P = round(logrank_p, 6),
+      Logrank_CI_Lower = round(ci_logrank[1], 6),
+      Logrank_CI_Upper = round(ci_logrank[2], 6)
+    ))
+
+    cat("✅", q_name, "- Fold", fold_id,
+        "| C-index:", round(cindex_value, 4),
+        "| Log-rank p:", round(logrank_p, 6), "\n")
+  }
+}
+
+# === 总表格 ===
+cat("\n📊 Fold-level Result Table:\n")
+print(model_fitness_results)
+
+# === 汇总每个 q 的 C-index 均值与 CI ===
+summary_cindex <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4),
+    SE_Cindex = sd(Cindex_Test, na.rm = TRUE) / sqrt(sum(!is.na(Cindex_Test))),
+    CI_Cindex_Lower = round(Mean_Cindex - 1.96 * SE_Cindex, 4),
+    CI_Cindex_Upper = round(Mean_Cindex + 1.96 * SE_Cindex, 4)
+  )
+
+# === 汇总每个 q 的几何平均 log-rank p-value 与 CI ===
+summary_logrank <- model_fitness_results %>%
+  filter(!is.na(Logrank_P) & Logrank_P > 0) %>%
+  group_by(Q_Value) %>%
+  summarise(
+    GeoMean_LogrankP = round(exp(mean(log(Logrank_P))), 6),
+    SE_log = sd(log(Logrank_P)) / sqrt(n()),
+    CI_Logrank_Lower = round(exp(mean(log(Logrank_P)) - 1.96 * SE_log), 6),
+    CI_Logrank_Upper = round(exp(mean(log(Logrank_P)) + 1.96 * SE_log), 6)
+  )
+
+
+# === 合并最终汇总表 ===
+final_summary <- summary_cindex %>%
+  left_join(summary_logrank, by = "Q_Value")
+
+cat("\n📈 Final Summary per Q:\n")
+print(final_summary)
+
+# === 如需导出 ===
+# write.csv(final_summary, "q_summary_table.csv", row.names = FALSE)
+
+
+```
+
+
+
+full dataset
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+
+# === 根目录（包含 q_2, q_3...）===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === bootstrap 函数: C-index ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# === 最终结果表 ===
+overall_results <- data.frame(
+  Q_Value = character(),
+  Overall_Cindex = numeric(),
+  CI_Lower = numeric(),
+  CI_Upper = numeric(),
+  LogRank_P = character()   # ✅ 改为字符，方便存科学计数法
+)
+
+# === 主循环 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # 合并所有 train+test 样本
+  df_all <- data.frame()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取 train ===
+      lp_train <- readRDS(file.path(train_path, paste0("lp_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_train$lp <- lp_train
+      
+      # === 读取 test ===
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test$lp <- lp_test
+      
+      # 合并 train+test
+      df_all <- rbind(df_all, clinical_df_train, clinical_df_test)
+    }, silent = TRUE)
+  }
+  
+  # === 如果没有数据跳过 ===
+  if (nrow(df_all) == 0) next
+  
+  # === 计算整体 C-index ===
+  surv_obj_all <- Surv(df_all$OSmonth, df_all$Patientstatus)
+  overall_cindex <- concordance(surv_obj_all ~ df_all$lp, reverse = TRUE)$concordance
+  
+  # === Bootstrap CI ===
+  set.seed(123)
+  boot_all <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_all <- tryCatch({
+    boot.ci(boot_all, type = "perc")$percent[4:5]
+  }, error = function(e) c(NA, NA))
+  
+  # === Log-rank 分组（基于三分位）===
+  df_all$risk_group <- cut(
+    df_all$lp,
+    breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+    include.lowest = TRUE,
+    labels = c("Low", "Med", "High")
+  )
+  surv_diff <- survdiff(surv_obj_all ~ risk_group, data = df_all)
+  
+  # ✅ 改用 pchisq 并格式化成科学计数法
+  logrank_p_val <- pchisq(surv_diff$chisq, df = 2, lower.tail = FALSE)
+  logrank_p_fmt <- formatC(logrank_p_val, format = "e", digits = 2)  # e.g. 2.35e-12
+  
+  # === 记录结果 ===
+  overall_results <- rbind(overall_results, data.frame(
+    Q_Value = q_name,
+    Overall_Cindex = round(overall_cindex, 4),
+    CI_Lower = round(ci_all[1], 4),
+    CI_Upper = round(ci_all[2], 4),
+    LogRank_P = logrank_p_fmt   # ✅ 保存科学计数法
+  ))
+  
+  cat("✅", q_name, 
+      "| Overall C-index:", round(overall_cindex, 4), 
+      sprintf("(%.3f~%.3f)", ci_all[1], ci_all[2]),
+      "| logrank p:", logrank_p_fmt, "\n")
+}
+
+cat("\n📊 Final Overall Model Performance:\n")
+print(overall_results)
+
+# 可选：保存结果
+# write.csv(overall_results, file.path(clinical_root, "overall_cindex_results.csv"), row.names = FALSE)
+
+```
+
+full dataset clinical curve q=2
+```{r}
+library(survival)
+library(survminer)
+
+# === 读取 q=2 的数据并合并 train+test ===
+q_name <- "q_2"
+q_path <- file.path(clinical_root, q_name)
+df_q2 <- data.frame()
+
+for (fold_id in 1:5) {
+  fold_path <- file.path(q_path, paste0("fold_", fold_id))
+  train_path <- file.path(fold_path, "train", "g2_survival")
+  test_path  <- file.path(fold_path, "test", "g2_survival")
+  
+  # train
+  lp_train <- readRDS(file.path(train_path, paste0("lp_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+  clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+  clinical_df_train$lp <- lp_train
+  
+  # test
+  lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+  clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+  clinical_df_test$lp <- lp_test
+  
+  # 合并
+  df_q2 <- rbind(df_q2, clinical_df_train, clinical_df_test)
+}
+
+# === 创建分组 (Low / Medium / High risk) ===
+df_q2$risk_group <- cut(
+  df_q2$lp,
+  breaks = quantile(df_q2$lp, probs = c(0, 1/3, 2/3, 1)),
+  include.lowest = TRUE,
+  labels = c("Low risk", "Medium Risk", "High risk")
+)
+
+# === 生存对象 ===
+surv_obj_q2 <- Surv(df_q2$OSmonth, df_q2$Patientstatus)
+
+# === Log-rank 检验 ===
+survdiff_q2 <- survdiff(surv_obj_q2 ~ risk_group, data = df_q2)
+logrank_p_q2 <- pchisq(survdiff_q2$chisq, df = length(levels(df_q2$risk_group)) - 1, lower.tail = FALSE)
+
+# === KM拟合 ===
+fit_q2 <- survfit(surv_obj_q2 ~ risk_group, data = df_q2)
+
+# === 绘图 ===
+km_plot_q2 <- ggsurvplot(
+  fit_q2,
+  data = df_q2,
+  risk.table = TRUE,              # ✅ 显示 number at risk
+  pval = paste0("p = ", formatC(logrank_p_q2, format = "e", digits = 2)), # ✅ 科学计数法
+  conf.int = TRUE,                # ✅ 显示阴影置信区间
+  palette = c("red", "green", "blue"), # ✅ 颜色匹配示例
+  xlab = "Time",
+  ylab = "Survival probability",
+  legend.title = "Risk Group",
+  legend.labs = c("Low risk", "Medium Risk", "High risk"),
+  surv.scale = "percent",
+  ggtheme = theme_bw()
+)
+
+# === 保存图像 ===
+ggsave("KM_q2_risk_groups.png", km_plot_q2$plot, width = 6, height = 5, dpi = 300)
+
+# 显示图
+print(km_plot_q2)
+```
+
+test dataset risk group q=2
+```{r}
+library(survival)
+library(survminer)
+
+# === 只用 q=2 test folds ===
+q_name <- "q_2"
+q_path <- file.path(clinical_root, q_name)
+df_q2_test <- data.frame()
+
+for (fold_id in 1:5) {
+  fold_path <- file.path(q_path, paste0("fold_", fold_id))
+  test_path  <- file.path(fold_path, "test", "g2_survival")
+  
+  try({
+    # === 读取 test ===
+    lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+    clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+    clinical_df_test$lp <- lp_test
+    
+    # 合并 test
+    df_q2_test <- rbind(df_q2_test, clinical_df_test)
+  }, silent = TRUE)
+}
+
+# === 如果 test 数据为空就停止 ===
+if (nrow(df_q2_test) == 0) stop("❌ No test data found for q=2")
+
+# === 按预测值三分位分组 (Low / Medium / High risk) ===
+df_q2_test$risk_group <- cut(
+  df_q2_test$lp,
+  breaks = quantile(df_q2_test$lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+  include.lowest = TRUE,
+  labels = c("Low risk", "Medium Risk", "High risk")
+)
+
+# === 生存对象 (OSmonth, Patientstatus) ===
+surv_obj_q2_test <- Surv(df_q2_test$OSmonth, df_q2_test$Patientstatus)
+
+# === Log-rank 检验 ===
+survdiff_q2_test <- survdiff(surv_obj_q2_test ~ risk_group, data = df_q2_test)
+logrank_p_q2_test <- pchisq(survdiff_q2_test$chisq,
+                            df = length(levels(df_q2_test$risk_group)) - 1,
+                            lower.tail = FALSE)
+
+# === KM拟合（test only）===
+fit_q2_test <- survfit(surv_obj_q2_test ~ risk_group, data = df_q2_test)
+
+# === 绘图 ===
+km_plot_q2_test <- ggsurvplot(
+  fit_q2_test,
+  data = df_q2_test,
+  risk.table = TRUE,  # ✅ 显示 number at risk
+  pval = paste0("p = ", formatC(logrank_p_q2_test, format = "e", digits = 2)), # ✅ 科学计数法 p值
+  conf.int = TRUE,    # ✅ 阴影置信区间
+  palette = c("red", "green", "blue"), # ✅ 颜色匹配
+  xlab = "Time",
+  ylab = "Survival probability",
+  legend.title = "Risk Group",
+  legend.labs = c("Low risk", "Medium Risk", "High risk"),
+  surv.scale = "percent",
+  ggtheme = theme_bw()
+)
+
+# === 保存 test-only 图像 ===
+ggsave("KM_q2_test_only.png", km_plot_q2_test$plot, width = 6, height = 5, dpi = 300)
+
+# 显示图
+print(km_plot_q2_test)
+
+```
+
+```{r}
+library(survival)
+library(survminer)
+library(dplyr)
+
+# === 设置根目录和 q 值范围 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/output_selected2/BSNMani_Project/IMC_BC/BSNMani"
+q_values <- paste0("q_", 2:8)
+
+# === 遍历每个 q 值 ===
+for (q_name in q_values) {
+  cat("\n==============================\nProcessing", q_name, "\n==============================\n")
+  
+  q_path <- file.path(clinical_root, q_name)
+  df_q_test <- data.frame()
+  
+  # === 遍历每个 fold 读取 test 数据 ===
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # 加入 lp，并筛选 HR-HER2- 病人
+      clinical_df_test$lp <- lp_test
+      clinical_df_test <- clinical_df_test[clinical_df_test$clinical_type == "HR-HER2-", ]
+      
+      df_q_test <- rbind(df_q_test, clinical_df_test)
+    }, silent = TRUE)
+  }
+  
+  # === 检查是否有数据 ===
+  if (nrow(df_q_test) == 0) {
+    cat("⚠️ No HR-HER2- test data found for", q_name, "\n")
+    next
+  }
+  
+  # === 中位数分组为 High / Low risk ===
+  median_lp <- median(df_q_test$lp, na.rm = TRUE)
+  df_q_test <- df_q_test %>%
+    mutate(risk_group = ifelse(lp >= median_lp, "High risk", "Low risk"))
+  
+  # === 构建生存对象 ===
+  surv_obj <- Surv(df_q_test$OSmonth, df_q_test$Patientstatus)
+  
+  # === Log-rank 检验 ===
+  survdiff_test <- survdiff(surv_obj ~ risk_group, data = df_q_test)
+  logrank_p <- pchisq(survdiff_test$chisq,
+                      df = length(levels(factor(df_q_test$risk_group))) - 1,
+                      lower.tail = FALSE)
+  
+  # === KM 拟合与绘图 ===
+  fit <- survfit(surv_obj ~ risk_group, data = df_q_test)
+  km_plot <- ggsurvplot(
+    fit,
+    data = df_q_test,
+    risk.table = TRUE,
+    pval = paste0("p = ", formatC(logrank_p, format = "e", digits = 2)),
+    conf.int = TRUE,
+    palette = c("red", "blue"),
+    xlab = "Time",
+    ylab = "Survival probability",
+    legend.title = "Risk Group",
+    legend.labs = c("High risk", "Low risk"),
+    surv.scale = "percent",
+    ggtheme = theme_bw()
+  )
+  
+  # === 保存图像 ===
+  output_file <- paste0("KM_", q_name, "_HRHER2minus_MedianSplit.png")
+  ggsave(output_file, km_plot$plot, width = 6, height = 5, dpi = 300)
+  cat("✅ Saved:", output_file, "\n")
+  
+  # 显示图像（可选）
+  print(km_plot)
+}
+
+```
+
+q=3 km curves
+```{r}
+library(survival)
+library(survminer)
+library(dplyr)
+
+# 设置只画 q = 3
+q_name <- "q_3"
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/output_selected2/BSNMani_Project/IMC_BC/BSNMani"
+q_path <- file.path(clinical_root, q_name)
+
+# 遍历 5 个 fold
+for (fold_id in 1:5) {
+  for (set_type in c("train", "test")) {
+    
+    cat("\n=== Processing", q_name, "| Fold", fold_id, "|", toupper(set_type), "===\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    data_path <- file.path(fold_path, set_type, "g2_survival")
+    
+    # 构造文件名
+    lp_file <- file.path(data_path, paste0("lp_", set_type, "_", q_name, "_fold_", fold_id, "_", set_type, ".RDS"))
+    clinical_file <- file.path(data_path, paste0("clinical_df_", set_type, "_", q_name, "_fold_", fold_id, "_", set_type, ".RDS"))
+    
+    # 尝试读取文件
+    try({
+      lp <- readRDS(lp_file)
+      clinical_df <- readRDS(clinical_file)
+      
+      # 加入 lp，并筛选 HR-HER2- 病人
+      clinical_df$lp <- lp
+      clinical_df <- clinical_df[clinical_df$clinical_type == "HR-HER2-", ]
+      
+      if (nrow(clinical_df) < 5) {
+        cat("⚠️ Too few HR-HER2- patients, skipping...\n")
+        next
+      }
+      
+      # 中位数分组
+      median_lp <- median(clinical_df$lp, na.rm = TRUE)
+      clinical_df <- clinical_df %>%
+        mutate(risk_group = ifelse(lp >= median_lp, "High risk", "Low risk"))
+      
+      # 构建生存对象
+      surv_obj <- Surv(clinical_df$OSmonth, clinical_df$Patientstatus)
+      
+      # log-rank p 值
+      survdiff_test <- survdiff(surv_obj ~ risk_group, data = clinical_df)
+      logrank_p <- pchisq(survdiff_test$chisq,
+                          df = length(levels(factor(clinical_df$risk_group))) - 1,
+                          lower.tail = FALSE)
+      
+      # KM 拟合与图像
+      fit <- survfit(surv_obj ~ risk_group, data = clinical_df)
+      km_plot <- ggsurvplot(
+        fit,
+        data = clinical_df,
+        risk.table = TRUE,
+        pval = paste0("p = ", formatC(logrank_p, format = "e", digits = 2)),
+        conf.int = TRUE,
+        palette = c("red", "blue"),
+        xlab = "Time (months)",
+        ylab = "Survival probability",
+        legend.title = "Risk Group",
+        legend.labs = c("High risk", "Low risk"),
+        surv.scale = "percent",
+        ggtheme = theme_bw()
+      )
+      
+      # 保存图像
+      output_file <- paste0("KM_", q_name, "_fold_", fold_id, "_", set_type, "_HRHER2minus.png")
+      ggsave(output_file, km_plot$plot, width = 6, height = 5, dpi = 300)
+      cat("✅ Saved:", output_file, "\n")
+      
+      # 可视化显示
+      print(km_plot)
+    }, silent = TRUE)
+  }
+}
+
+```
+
+
+
+
+joint 253 patients information
+```{r}
+library(dplyr)
+
+# ==== 1. 临床信息路径 ====
+clinical_path <- "C:/Users/17790/Desktop/BSNMANi/BC/Basel_CleanCore_Age_OS.csv"
+clinical_df <- read.csv(clinical_path, header = TRUE, stringsAsFactors = FALSE)
+
+# ==== 2. 提取 sample ID ====
+sample_ids <- tools::file_path_sans_ext(clinical_df$core)
+
+# ==== 3. 表达数据路径 ====
+expr_folder <- "C:/Users/17790/Desktop/BSNMANi/BC/expression_matrix"
+expr_files <- list.files(expr_folder, full.names = TRUE, pattern = "\\.csv$")
+
+# ==== 4. 筛选只保留临床表中存在的 sample ====
+expr_files_filtered <- expr_files[
+  tools::file_path_sans_ext(basename(expr_files)) %in% sample_ids
+]
+
+cat("✅ 找到表达文件数:", length(expr_files_filtered), "\n")
+
+# ==== 5. 合并表达矩阵 ====
+expr_list <- list()
+
+for (f in expr_files_filtered) {
+  sample_id <- tools::file_path_sans_ext(basename(f))
+  
+  dat <- read.csv(f, header = TRUE, stringsAsFactors = FALSE)
+  
+  # ✅ 为每行添加 sample ID
+  dat$SampleID <- sample_id
+  
+  expr_list[[sample_id]] <- dat
+}
+
+# 合并为一个大表
+expr_mat_full <- bind_rows(expr_list)
+
+# ==== 6. 检查结果 ====
+cat("✅ 合并后维度: \n")
+print(dim(expr_mat_full))
+print(table(expr_mat_full$SampleID))  # 每个样本的行数
+
+# ==== 7. 保存为 .RDS 文件 ====
+saveRDS(expr_mat_full, file = "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/expr_mat_253_long.RDS")
+cat("✅ 保存完成: expr_mat_253_long.RDS\n")
+
+library(dplyr)
+library(stringr)
+
+# 1. 加载表达数据
+expr_mat_long <- readRDS("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/expr_mat_253_long.RDS")
+
+# 2. 从 id 提取出 sample 名称（假设为下划线前 4 个字段）
+expr_mat_long <- expr_mat_long %>%
+  mutate(SampleID = str_replace(id, "_\\d+$", ""))  # 去掉末尾 _数字（如 _1）
+
+# 3. 聚合为每个 SampleID 的均值表达
+expr_mat_by_sample <- expr_mat_long %>%
+  group_by(SampleID) %>%
+  summarise(across(where(is.numeric), mean, na.rm = TRUE)) %>%
+  ungroup()
+
+# 4. 设置行名并转换为矩阵
+expr_mat_matrix <- as.data.frame(expr_mat_by_sample)
+rownames(expr_mat_matrix) <- expr_mat_matrix$SampleID
+expr_mat_matrix$SampleID <- NULL
+expr_mat_matrix <- as.matrix(expr_mat_matrix)
+
+# 5. 保存用于 UMAP 的表达矩阵
+saveRDS(expr_mat_matrix, "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/expr_mat_253_samplematrix.RDS")
+
+```
+
+
+umap
+```{r}
+# ==== 加载包 ====
+library(uwot)
+library(dplyr)
+library(ggplot2)
+library(readr)
+
+# ==== 1. 读取表达矩阵（wide-format） ====
+expr_mat_long <- readRDS("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/expr_mat_253_long.RDS")
+
+# ==== 2. 读取临床信息（修正后的路径） ====
+clinical_df <- read_csv("C:/Users/17790/Desktop/BSNMANi/TidyBC/Shu_BaselTMA/Basel_PatientMetadata.csv")
+
+# ==== 3. 创建 SampleID（从 core 列）====
+clinical_df$SampleID <- tools::file_path_sans_ext(clinical_df$core)
+
+# ==== 4. 从表达长表转换成宽格式矩阵 ====
+expr_mat_wide <- expr_mat_long %>%
+  select(-id) %>%  # 去掉 spot id
+  group_by(SampleID) %>%
+  summarise(across(where(is.numeric), mean, na.rm = TRUE)) %>%
+  ungroup()
+
+# ==== 5. 保留在临床表中存在的样本 ====
+expr_mat_used <- expr_mat_wide %>%
+  filter(SampleID %in% clinical_df$SampleID)
+
+# ==== 6. 设置行名，并剔除 SampleID 列 ====
+rownames(expr_mat_used) <- expr_mat_used$SampleID
+expr_mat_used <- expr_mat_used[, !(colnames(expr_mat_used) %in% "SampleID")]
+
+# ==== 7. 标准化表达矩阵 ====
+# Step 1: 先移除有缺失值的样本（行）或基因（列）
+expr_mat_clean <- expr_mat_used[complete.cases(expr_mat_used), ]  # 移除含 NA 的行
+# 或者也可以选择：expr_mat_clean <- na.omit(expr_mat_used)
+
+# Step 2: 取 log1p 再 scale
+expr_scaled <- scale(log1p(expr_mat_clean))
+
+# ==== 8. 设置 UMAP 参数（防止样本太少出错）====
+n_samples <- nrow(expr_scaled)
+n_neighbors <- min(15, max(2, floor(n_samples / 2)))
+if (n_neighbors >= n_samples) n_neighbors <- n_samples - 1
+
+# ==== 9. 运行 UMAP ====
+set.seed(42)
+umap_result <- umap(expr_scaled, n_neighbors = n_neighbors, min_dist = 0.1)
+
+# ==== 10. 整理为数据框 ====
+umap_df <- as.data.frame(umap_result)
+colnames(umap_df) <- c("UMAP1", "UMAP2")
+umap_df$SampleID <- rownames(expr_scaled)
+
+# ==== 11. 合并临床变量 ====
+plot_df <- left_join(umap_df, clinical_df, by = "SampleID")
+
+# ==== 12. 可视化 ====
+
+# 1. 按 clinical_type 着色
+p1 <- ggplot(plot_df, aes(x = UMAP1, y = UMAP2, color = clinical_type)) +
+  geom_point(size = 2, alpha = 0.8) +
+  theme_bw() +
+  labs(title = "UMAP Colored by Clinical Type", color = "Clinical Type")
+
+# 2. 按 age 着色
+p2 <- ggplot(plot_df, aes(x = UMAP1, y = UMAP2, color = age)) +
+  geom_point(size = 2, alpha = 0.8) +
+  scale_color_viridis_c() +
+  theme_bw() +
+  labs(title = "UMAP Colored by Age", color = "Age")
+
+# 3. 按 Patientstatus 着色
+p3 <- ggplot(plot_df, aes(x = UMAP1, y = UMAP2, color = as.factor(Patientstatus))) +
+  geom_point(size = 2, alpha = 0.8) +
+  scale_color_manual(values = c("0" = "blue", "1" = "red")) +
+  theme_bw() +
+  labs(title = "UMAP Colored by Survival Status", color = "Status (0=alive, 1=dead)")
+
+# ==== 13. 保存图 ====
+ggsave("UMAP_by_ClinicalType.png", p1, width = 6, height = 5, dpi = 300)
+ggsave("UMAP_by_Age.png", p2, width = 6, height = 5, dpi = 300)
+ggsave("UMAP_by_Status.png", p3, width = 6, height = 5, dpi = 300)
+
+# ==== 14. 显示图像 ====
+print(p1)
+print(p2)
+print(p3)
+
+
+# dim(expr_mat)
+# dim(clinical_df)
+# dim(expr_mat_used)
+# 
+# expr_mat_full <- readRDS("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/expr_mat_253_long.RDS")
+# dim(expr_mat_full)
+# head(rownames(expr_mat_full))
+
+# nrow(expr_scaled)
+# head(rownames(expr_mat))
+# str(expr_mat_used)
+
+```
+
+
+
+```{r}
+library(survival)
+library(dplyr)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 存储所有模型评估指标
+model_fitness_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Test = numeric(),
+  RSS_Test = numeric(),
+  RMSE_Test = numeric(),
+  LogLik_Test = numeric(),
+  AIC_Test = numeric(),
+  BIC_Test = numeric(),
+  LogRankP_Test = numeric()  # ✅ 新增 log-rank p-value
+)
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "...\n")
+    
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+
+      # Cox baseline hazard
+      lambda_cols <- grep("^lambda_", names(clinical_df_train), value = TRUE)
+      cox_formula <- as.formula(
+        paste("Surv(OSmonth, Patientstatus) ~ clinical_type + grade + age +", 
+              paste(lambda_cols, collapse = " + "))
+      )
+      mod <- coxph(cox_formula, data = clinical_df_train)
+      base_haz <- basehaz(mod, centered = FALSE)
+
+      # 预测中位生存时间
+      pred_median_time <- sapply(lp_test, function(lp_val) {
+        required_h0 <- log(2) / exp(lp_val)
+        idx <- which.min(abs(base_haz$hazard - required_h0))
+        return(base_haz$time[idx])
+      })
+
+      rss <- sum((pred_median_time - mean(pred_median_time))^2)
+      rmse <- sqrt(mean((pred_median_time - clinical_df_test$OSmonth)^2))
+      cindex <- concordance(surv_obj ~ lp_test, reverse = TRUE)$concordance
+
+      df_model <- clinical_df_test
+      df_model$lp <- lp_test
+      cox_lp_model <- coxph(surv_obj ~ lp, data = df_model)
+      loglik <- as.numeric(logLik(cox_lp_model))
+      aic <- AIC(cox_lp_model)
+      bic <- BIC(cox_lp_model)
+
+      # === ✅ 计算 log-rank p-value ===
+      # 分组: 以 median lp 切分为 High/Low risk
+      median_lp <- median(lp_test, na.rm = TRUE)
+      risk_group <- ifelse(lp_test >= median_lp, "High", "Low")
+      survdiff_obj <- survdiff(surv_obj ~ risk_group)
+      # survdiff chi-square 转 p值
+      logrank_p <- 1 - pchisq(survdiff_obj$chisq, length(survdiff_obj$n) - 1)
+
+      # === 记录结果 ===
+      model_fitness_results <- rbind(model_fitness_results, data.frame(
+        Q_Value = q_name,
+        Fold = fold_id,
+        Cindex_Test = round(cindex, 4),
+        RSS_Test = round(rss, 4),
+        RMSE_Test = round(rmse, 4),
+        LogLik_Test = round(loglik, 4),
+        AIC_Test = round(aic, 2),
+        BIC_Test = round(bic, 2),
+        LogRankP_Test = signif(logrank_p, 4)  # ✅ 加 p-value
+      ))
+
+      cat("✅", q_name, "- Fold", fold_id, 
+          "| C-index:", round(cindex, 4), 
+          "| RMSE:", round(rmse, 2), 
+          "| logrank p:", signif(logrank_p, 4), "\n")
+      
+    }, silent = TRUE)
+  }
+}
+
+# === 汇总平均值 ===
+summary_fitness <- model_fitness_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex = round(mean(Cindex_Test, na.rm = TRUE), 4),
+    Mean_RSS = round(mean(RSS_Test, na.rm = TRUE), 2),
+    Mean_RMSE = round(mean(RMSE_Test, na.rm = TRUE), 2),
+    Mean_LogLik = round(mean(LogLik_Test, na.rm = TRUE), 2),
+    Mean_AIC = round(mean(AIC_Test, na.rm = TRUE), 2),
+    Mean_BIC = round(mean(BIC_Test, na.rm = TRUE), 2),
+    Mean_LogRankP = signif(mean(LogRankP_Test, na.rm = TRUE), 4)  # ✅ 也汇总 p 值
+  )
+
+cat("\n📊 Summary of Full Model Fitness Metrics:\n")
+print(summary_fitness)
+
+```
+
+```{r}
+library(survival)
+library(ggplot2)
+library(survminer)
+
+# === 先取一个示例 fold ===
+q_name <- basename(q_dirs[1])   # 第一个 q_x 目录
+fold_id <- 4                    # fold_1
+
+fold_path <- file.path(q_dirs[1], paste0("fold_", fold_id))
+test_path  <- file.path(fold_path, "test", "g2_survival")
+
+clinical_df_test  <- readRDS(file.path(
+  test_path,  
+  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")
+))
+
+lp_test <- readRDS(file.path(
+  test_path, 
+  paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")
+))
+
+# === 构造 Surv 对象 ===
+y <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+
+# ✅ 完整打印 y（可能很多行，注意控制台会刷屏）
+cat("\n✅ 完整的 y 值（time status）：\n")
+print(y)
+
+# ✅ 保存到 CSV，方便看完整表格
+write.csv(
+  data.frame(OSmonth = clinical_df_test$OSmonth, 
+             Patientstatus = clinical_df_test$Patientstatus,
+             lp_test = lp_test),
+  "y_values_test.csv", row.names = FALSE
+)
+cat("\n📁 已保存 y_values_test.csv，可以用 Excel 打开查看完整数据\n")
+
+# === 1️⃣ 生存时间分布直方图 ===
+p1 <- ggplot(clinical_df_test, aes(x = OSmonth, fill = factor(Patientstatus))) +
+  geom_histogram(alpha = 0.6, bins = 30, position = "identity") +
+  scale_fill_manual(values = c("#4DAF4A", "#E41A1C"),
+                    name = "Status", 
+                    labels = c("Alive (0)", "Dead (1)")) +
+  labs(title = paste("OSmonth Distribution -", q_name, "Fold", fold_id),
+       x = "Overall Survival (Months)",
+       y = "Count") +
+  theme_minimal()
+
+# === 2️⃣ Kaplan-Meier 生存曲线 ===
+surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+fit_km <- survfit(surv_obj ~ 1)
+p2 <- ggsurvplot(
+  fit_km,
+  data = clinical_df_test,
+  risk.table = TRUE,
+  conf.int = TRUE,
+  ggtheme = theme_minimal(),
+  title = paste("Kaplan-Meier Curve -", q_name, "Fold", fold_id)
+)
+
+# 显示图
+print(p1)
+print(p2$plot)
+print(p2$table)
+
+
+```
+
+```{r}
+library(survival)
+library(dplyr)
+library(boot)
+library(survminer)
+library(ggplot2)
+
+# === KM 绘图函数 ===
+plot_km_risk_groups <- function(df_all, q_name, save_dir) {
+  # 风险分组
+  df_all$risk_group <- cut(
+    df_all$lp,
+    breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+    include.lowest = TRUE,
+    labels = c("Low risk", "Medium risk", "High risk")
+  )
+  
+  surv_obj <- Surv(df_all$OSmonth, df_all$Patientstatus)
+  fit <- survfit(surv_obj ~ risk_group, data = df_all)
+  
+  # 画图
+  g <- ggsurvplot(
+    fit,
+    data = df_all,
+    risk.table = TRUE,
+    pval = TRUE,
+    conf.int = TRUE,
+    legend.title = "",
+    legend.labs = c("Low risk", "Medium risk", "High risk"),
+    palette = c("red", "green", "blue"),
+    ggtheme = theme_minimal(),
+    title = paste("Kaplan-Meier Curve -", q_name),
+    xlab = "Time",
+    ylab = "Survival Probability"
+  )
+  
+  # 保存
+  ggsave(filename = file.path(save_dir, paste0("KM_", q_name, ".png")),
+         plot = g$plot, width = 6, height = 5, dpi = 300)
+  ggsave(filename = file.path(save_dir, paste0("KM_", q_name, "_risk_table.png")),
+         plot = g$table, width = 6, height = 2, dpi = 300)
+  
+  return(g)
+}
+
+# === 根目录（包含 q_2, q_3...）===
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 保存 KM 图的目录
+km_out_dir <- file.path(clinical_root, "KM_plots")
+if (!dir.exists(km_out_dir)) dir.create(km_out_dir)
+
+# === bootstrap 函数: C-index ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# === 最终结果表 ===
+overall_results <- data.frame(
+  Q_Value = character(),
+  Overall_Cindex = numeric(),
+  CI_Lower = numeric(),
+  CI_Upper = numeric(),
+  LogRank_P = character()
+)
+
+# === 主循环 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # 合并所有 train+test 样本
+  df_all <- data.frame()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # === 读取 train ===
+      lp_train <- readRDS(file.path(train_path, paste0("lp_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_train$lp <- lp_train
+      
+      # === 读取 test ===
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test$lp <- lp_test
+      
+      # ✅ 自动对齐列名并补 NA
+      df_all <- bind_rows(df_all, clinical_df_train, clinical_df_test)
+      
+    }, silent = TRUE)
+  }
+
+  
+  # === 如果没有数据跳过 ===
+  if (nrow(df_all) == 0) next
+  
+  # === 计算整体 C-index ===
+  surv_obj_all <- Surv(df_all$OSmonth, df_all$Patientstatus)
+  overall_cindex <- concordance(surv_obj_all ~ df_all$lp, reverse = TRUE)$concordance
+  
+  # === Bootstrap CI ===
+  set.seed(123)
+  boot_all <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_all <- tryCatch({
+    boot.ci(boot_all, type = "perc")$percent[4:5]
+  }, error = function(e) c(NA, NA))
+  
+  # === Log-rank 分组（基于三分位）===
+  df_all$risk_group <- cut(
+    df_all$lp,
+    breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+    include.lowest = TRUE,
+    labels = c("Low", "Med", "High")
+  )
+  surv_diff <- survdiff(surv_obj_all ~ risk_group, data = df_all)
+  logrank_p_val <- pchisq(surv_diff$chisq, df = 2, lower.tail = FALSE)
+  logrank_p_fmt <- formatC(logrank_p_val, format = "e", digits = 2)
+  
+  # === 记录结果 ===
+  overall_results <- rbind(overall_results, data.frame(
+    Q_Value = q_name,
+    Overall_Cindex = round(overall_cindex, 4),
+    CI_Lower = round(ci_all[1], 4),
+    CI_Upper = round(ci_all[2], 4),
+    LogRank_P = logrank_p_fmt
+  ))
+  
+  cat("✅", q_name, 
+      "| Overall C-index:", round(overall_cindex, 4), 
+      sprintf("(%.3f~%.3f)", ci_all[1], ci_all[2]),
+      "| logrank p:", logrank_p_fmt, "\n")
+  
+  # ✅ 画 KM 风险分组图并保存
+  plot_km_risk_groups(df_all, q_name, km_out_dir)
+}
+
+cat("\n📊 Final Overall Model Performance:\n")
+print(overall_results)
+
+# write.csv(overall_results, file.path(clinical_root, "overall_cindex_results.csv"), row.names = FALSE)
+
+```
+
+
+
+modified curve
+```{r}
+library(survival)
+library(survminer)
+library(ggplot2)
+library(gridExtra)
+
+clinical_df_test <- readRDS("BSNMani_output/q_4/fold_1/test/clinical_df_test_q_4_fold_1_test.RDS")
+lp_test_lambda <- readRDS("BSNMani_output/q_4/fold_1/test/lp_test_q_4_fold_1_test_lambda.RDS")
+lp_test_clinical <- readRDS("BSNMani_output/q_4/fold_1/test/lp_test_q_4_fold_1_test_clinical.RDS")
+lp_test_full <- readRDS("BSNMani_output/q_4/fold_1/test/lp_test_q_4_fold_1_test.RDS")
+
+# 创建分组函数
+create_risk_group <- function(lp_scores) {
+  q <- quantile(lp_scores, probs = c(1/3, 2/3))
+  cut(lp_scores,
+      breaks = c(-Inf, q[1], q[2], Inf),
+      labels = c("Low risk", "Medium Risk", "High risk"),
+      include.lowest = TRUE)
+}
+
+# 添加分组
+clinical_df_test$risk_group_lambda <- create_risk_group(lp_test_lambda)
+clinical_df_test$risk_group_clinical <- create_risk_group(lp_test_clinical)
+clinical_df_test$risk_group_full <- create_risk_group(lp_test_full)
+
+# 构造生存对象
+surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+
+# 通用绘图函数（返回ggsurvplot对象）
+make_plot <- function(group_col, title_text) {
+  group_var <- clinical_df_test[[group_col]]
+  df_plot <- data.frame(surv_obj = surv_obj, group = group_var)
+  fit <- survfit(surv_obj ~ group, data = df_plot)
+  
+  ggsurvplot(
+    fit,
+    data = df_plot,
+    conf.int = TRUE,
+    risk.table = TRUE,
+    pval = TRUE,
+    pval.coord = c(5, 0.1),
+    legend.title = "",
+    legend.labs = c("Low risk", "Medium Risk", "High risk"),
+    palette = c("red", "green", "blue"),
+    ggtheme = theme_minimal(base_size = 10),
+    title = title_text,
+    font.title = c(14, "bold"),
+    break.time.by = 50,
+    xlim = c(0, 250),
+    risk.table.height = 0.25,
+    risk.table.y.text.col = TRUE,
+    risk.table.y.text = FALSE,
+    surv.median.line = "none"
+  )
+}
+
+# 分别生成三张图（完整 ggsurvplot 对象）
+g1 <- make_plot("risk_group_clinical", "Clinical only")
+g2 <- make_plot("risk_group_lambda", "Lambdas only")
+g3 <- make_plot("risk_group_full", "Clinical + Lambdas")
+
+# 组合图：横向排版
+combined <- arrange_ggsurvplots(
+  list(g1, g2, g3),
+  print = TRUE,
+  ncol = 3,
+  nrow = 1,
+  widths = c(1.2, 1.2, 1.2),
+  heights = c(1, 0.4) 
+)
+
+
+```
+
+```{r}
+# ===== 📦 加载包 =====
+library(survival)
+library(survminer)
+library(ggplot2)
+library(gridExtra)
+
+# ===== 📁 设置路径参数 =====
+q_value <- "q_2"
+fold_id <- 1
+base_dir <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+test_path <- file.path(base_dir, q_value, paste0("fold_", fold_id), "test", "g2_survival")
+
+# ===== 📄 读取数据 =====
+lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_value, "_fold_", fold_id, "_test.RDS")))
+clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_value, "_fold_", fold_id, "_test.RDS")))
+
+# ===== 🧠 构造 Surv 对象 =====
+surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+
+# ===== 🔍 提取特征列名 =====
+lambda_cols <- grep("^lambda_", names(clinical_df_test), value = TRUE)
+clinical_cols <- c("age", "grade", "clinical_type")
+
+# ===== 📈 拟合 Cox 模型并生成 LP =====
+cox_lambda <- coxph(as.formula(paste("surv_obj ~", paste(lambda_cols, collapse = " + "))), data = clinical_df_test)
+lp_test_lambda <- predict(cox_lambda, type = "lp")
+
+cox_clinical <- coxph(as.formula(paste("surv_obj ~", paste(clinical_cols, collapse = " + "))), data = clinical_df_test)
+lp_test_clinical <- predict(cox_clinical, type = "lp")
+
+cox_full <- coxph(as.formula(paste("surv_obj ~", paste(c(lambda_cols, clinical_cols), collapse = " + "))), data = clinical_df_test)
+lp_test_full <- predict(cox_full, type = "lp")
+
+# ===== 🧮 分组函数（按三分位） =====
+create_risk_group <- function(lp_scores) {
+  q <- quantile(lp_scores, probs = c(1/3, 2/3))
+  cut(lp_scores,
+      breaks = c(-Inf, q[1], q[2], Inf),
+      labels = c("Low risk", "Medium Risk", "High risk"),
+      include.lowest = TRUE)
+}
+
+# ===== 🏷️ 创建风险组 =====
+clinical_df_test$risk_group_lambda <- create_risk_group(lp_test_lambda)
+clinical_df_test$risk_group_clinical <- create_risk_group(lp_test_clinical)
+clinical_df_test$risk_group_full <- create_risk_group(lp_test_full)
+
+# ===== 📊 通用绘图函数 =====
+make_plot <- function(group_col, title_text) {
+  group_var <- clinical_df_test[[group_col]]
+  df_plot <- data.frame(surv_obj = surv_obj, group = group_var)
+  fit <- survfit(surv_obj ~ group, data = df_plot)
+  
+  ggsurvplot(
+    fit,
+    data = df_plot,
+    conf.int = TRUE,
+    risk.table = TRUE,
+    pval = TRUE,
+    pval.coord = c(5, 0.1),
+    legend.title = "",
+    legend.labs = c("Low risk", "Medium Risk", "High risk"),
+    palette = c("red", "green", "blue"),
+    ggtheme = theme_minimal(base_size = 10),
+    title = title_text,
+    font.title = c(14, "bold"),
+    break.time.by = 50,
+    xlim = c(0, 250),
+    risk.table.height = 0.25,
+    risk.table.y.text.col = TRUE,
+    risk.table.y.text = FALSE,
+    surv.median.line = "none"
+  )
+}
+
+# ===== 🖼️ 分别生成 ggsurvplot 对象 =====
+g1 <- make_plot("risk_group_clinical", "Clinical only")
+g2 <- make_plot("risk_group_lambda", "Lambdas only")
+g3 <- make_plot("risk_group_full", "Clinical + Lambdas")
+
+# ===== 📌 拼图 =====
+combined <- arrange_ggsurvplots(
+  list(g1, g2, g3),
+  print = TRUE,
+  ncol = 3,
+  nrow = 1,
+  widths = c(1.2, 1.2, 1.2),
+  heights = c(1, 0.4)
+)
+
+```
+
+
+delete 1 lambda
+```{r}
+library(survival)
+library(dplyr)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 存储最终结果
+model_fitness_reduced <- data.frame(Q_Value = character(), Mean_Cindex = numeric())
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+
+  pval_list <- list()
+  X_list <- list()
+  surv_list <- list()
+
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "\n")
+
+    test_path <- file.path(q_path, paste0("fold_", fold_id), "test")
+    g1_path <- file.path(test_path, "g1", paste0("g1_res_GQN_chain_1_", q_name, "_fold_", fold_id, "_test.RDS"))
+    clinical_path <- file.path(test_path, "g2_survival", paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS"))
+
+    if (!file.exists(g1_path) || !file.exists(clinical_path)) {
+      cat("  ❌ Missing files in Fold", fold_id, "\n")
+      next
+    }
+
+    g1 <- readRDS(g1_path)
+    clinical_df <- readRDS(clinical_path)
+
+    X <- g1$init$X
+    n_X <- nrow(X)
+
+    if (nrow(clinical_df) < n_X) {
+      cat("  ⚠️ Fold", fold_id, "clinical_df has fewer rows than X — skipping\n")
+      next
+    }
+
+    # ✅ 自动截断前 n_X 行
+    clinical_df_sub <- clinical_df[1:n_X, ]
+    surv_obj <- Surv(clinical_df_sub$OSmonth, clinical_df_sub$Patientstatus)
+
+    # 计算每个 latent 的单变量 p 值
+    pvals <- apply(X, 2, function(col) {
+      summary(coxph(surv_obj ~ col))$coefficients[,"Pr(>|z|)"]
+    })
+
+    pval_list[[fold_id]] <- pvals
+    X_list[[fold_id]] <- X
+    surv_list[[fold_id]] <- surv_obj
+  }
+
+  if (length(pval_list) == 0) {
+    cat("  ⚠️ No valid folds for", q_name, "- skipping\n")
+    next
+  }
+
+  # 平均 p 值 + 删除最大者
+  pval_df <- do.call(rbind, pval_list)
+  mean_pvals <- colMeans(pval_df, na.rm = TRUE)
+  drop_idx <- which.max(mean_pvals)
+
+  cat("❌ Dropping latent variable", drop_idx, "with mean p =", round(mean_pvals[drop_idx], 4), "\n")
+
+  # 删除并重新拟合
+  cindex_vec <- c()
+  for (i in 1:length(X_list)) {
+    X_reduced <- X_list[[i]][ , -drop_idx, drop = FALSE]
+    df <- as.data.frame(cbind(time = surv_list[[i]][,1], status = surv_list[[i]][,2], X_reduced))
+
+    fit <- coxph(Surv(time, status) ~ ., data = df)
+    cidx <- summary(fit)$concordance[1]
+    cindex_vec <- c(cindex_vec, cidx)
+  }
+
+  model_fitness_reduced <- rbind(model_fitness_reduced, data.frame(
+    Q_Value = q_name,
+    Mean_Cindex = round(mean(cindex_vec, na.rm = TRUE), 4)
+  ))
+}
+
+cat("\n📊 Summary: C-index after dropping least significant latent variable:\n")
+print(model_fitness_reduced)
+
+
+```
+
+delete 2 lambdas
+```{r}
+library(survival)
+library(dplyr)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 存储最终结果
+model_fitness_reduced <- data.frame(Q_Value = character(), Mean_Cindex = numeric())
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+
+  pval_list <- list()
+  X_list <- list()
+  surv_list <- list()
+
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "\n")
+
+    test_path <- file.path(q_path, paste0("fold_", fold_id), "test")
+    g1_path <- file.path(test_path, "g1", paste0("g1_res_GQN_chain_1_", q_name, "_fold_", fold_id, "_test.RDS"))
+    clinical_path <- file.path(test_path, "g2_survival", paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS"))
+
+    if (!file.exists(g1_path) || !file.exists(clinical_path)) {
+      cat("  ❌ Missing files in Fold", fold_id, "\n")
+      next
+    }
+
+    g1 <- readRDS(g1_path)
+    clinical_df <- readRDS(clinical_path)
+
+    X <- g1$init$X
+    n_X <- nrow(X)
+
+    if (nrow(clinical_df) < n_X) {
+      cat("  ⚠️ Fold", fold_id, "clinical_df has fewer rows than X — skipping\n")
+      next
+    }
+
+    clinical_df_sub <- clinical_df[1:n_X, ]
+    surv_obj <- Surv(clinical_df_sub$OSmonth, clinical_df_sub$Patientstatus)
+
+    # 计算每个 latent 的单变量 p 值
+    pvals <- apply(X, 2, function(col) {
+      summary(coxph(surv_obj ~ col))$coefficients[,"Pr(>|z|)"]
+    })
+
+    pval_list[[fold_id]] <- pvals
+    X_list[[fold_id]] <- X
+    surv_list[[fold_id]] <- surv_obj
+  }
+
+  if (length(pval_list) == 0) {
+    cat("  ⚠️ No valid folds for", q_name, "- skipping\n")
+    next
+  }
+
+  # 平均 p 值 + 删除前两个最大者
+  pval_df <- do.call(rbind, pval_list)
+  mean_pvals <- colMeans(pval_df, na.rm = TRUE)
+  drop_idx <- order(mean_pvals, decreasing = TRUE)[1:2]
+
+  cat("❌ Dropping latent variables", paste(drop_idx, collapse = " & "),
+      "with mean p =", paste(round(mean_pvals[drop_idx], 4), collapse = ", "), "\n")
+
+  # 删除后重新拟合 Cox
+  cindex_vec <- c()
+  for (i in 1:length(X_list)) {
+    X_reduced <- X_list[[i]][ , -drop_idx, drop = FALSE]
+    df <- as.data.frame(cbind(time = surv_list[[i]][,1], status = surv_list[[i]][,2], X_reduced))
+
+    fit <- coxph(Surv(time, status) ~ ., data = df)
+    cidx <- summary(fit)$concordance[1]
+    cindex_vec <- c(cindex_vec, cidx)
+  }
+
+  model_fitness_reduced <- rbind(model_fitness_reduced, data.frame(
+    Q_Value = q_name,
+    Mean_Cindex = round(mean(cindex_vec, na.rm = TRUE), 4)
+  ))
+}
+
+cat("\n📊 Summary: C-index after dropping two least significant latent variables:\n")
+print(model_fitness_reduced)
+
+
+```
+
+```{r}
+library(survival)
+library(dplyr)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 存储最终结果
+model_fitness_reduced <- data.frame(Q_Value = character(), Mean_Cindex = numeric())
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+
+  pval_list <- list()
+  X_list <- list()
+  surv_list <- list()
+
+  for (fold_id in 1:5) {
+    cat("▶️ Fold", fold_id, "\n")
+
+    test_path <- file.path(q_path, paste0("fold_", fold_id), "test")
+    g1_path <- file.path(test_path, "g1", paste0("g1_res_GQN_chain_1_", q_name, "_fold_", fold_id, "_test.RDS"))
+    clinical_path <- file.path(test_path, "g2_survival", paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS"))
+
+    if (!file.exists(g1_path) || !file.exists(clinical_path)) {
+      cat("  ❌ Missing files in Fold", fold_id, "\n")
+      next
+    }
+
+    g1 <- readRDS(g1_path)
+    clinical_df <- readRDS(clinical_path)
+
+    X <- g1$init$X
+    n_X <- nrow(X)
+
+    if (nrow(clinical_df) < n_X) {
+      cat("  ⚠️ Fold", fold_id, "clinical_df has fewer rows than X — skipping\n")
+      next
+    }
+
+    # ✅ 自动截断前 n_X 行
+    clinical_df_sub <- clinical_df[1:n_X, ]
+    surv_obj <- Surv(clinical_df_sub$OSmonth, clinical_df_sub$Patientstatus)
+
+    # 计算每个 latent 的单变量 p 值
+    pvals <- apply(X, 2, function(col) {
+      summary(coxph(surv_obj ~ col))$coefficients[,"Pr(>|z|)"]
+    })
+
+    pval_list[[fold_id]] <- pvals
+    X_list[[fold_id]] <- X
+    surv_list[[fold_id]] <- surv_obj
+  }
+
+  if (length(pval_list) == 0) {
+    cat("  ⚠️ No valid folds for", q_name, "- skipping\n")
+    next
+  }
+
+  # 平均 p 值 + 删除最大者
+  pval_df <- do.call(rbind, pval_list)
+  mean_pvals <- colMeans(pval_df, na.rm = TRUE)
+
+  # ✅ 打印所有 latent lambda 的平均 p 值
+  cat("📌 Mean p-values for all latent variables in", q_name, ":\n")
+  print(round(mean_pvals, 5))
+
+  # 删除平均 p 值最大者
+  drop_idx <- which.max(mean_pvals)
+  cat("❌ Dropping latent variable", drop_idx, "with mean p =", round(mean_pvals[drop_idx], 4), "\n")
+
+  # 删除后拟合 Cox 计算 C-index
+  cindex_vec <- c()
+  for (i in 1:length(X_list)) {
+    X_reduced <- X_list[[i]][ , -drop_idx, drop = FALSE]
+    df <- as.data.frame(cbind(time = surv_list[[i]][,1], status = surv_list[[i]][,2], X_reduced))
+
+    fit <- coxph(Surv(time, status) ~ ., data = df)
+    cidx <- summary(fit)$concordance[1]
+    cindex_vec <- c(cindex_vec, cidx)
+  }
+
+  model_fitness_reduced <- rbind(model_fitness_reduced, data.frame(
+    Q_Value = q_name,
+    Mean_Cindex = round(mean(cindex_vec, na.rm = TRUE), 4)
+  ))
+}
+
+cat("\n📊 Summary: C-index after dropping least significant latent variable:\n")
+print(model_fitness_reduced)
+```
+
+
+
+model with clinical covariates and lambdas(lp model)
+```{r}
+# BSNMani model with clinical covariates (age) and lambda
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果表
+final_result_list <- list()
+
+# bootstrap 函数
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 主循环
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  # 合并所有 test folds
+  df_all <- data.frame()
+  rss_vec <- c(); rmse_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # 加载数据
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      
+      # 构建 Cox 模型：age + lambda
+      lambda_cols <- grep("^lambda_", names(clinical_df_train), value = TRUE)
+      cox_formula <- as.formula(paste("Surv(OSmonth, Patientstatus) ~ clinical_type + grade + age +", paste(lambda_cols, collapse = " + ")))
+      mod <- coxph(cox_formula, data = clinical_df_train)
+
+      # ✅ 打印系数
+      cat("🧮 Coefficients for", q_name, "Fold", fold_id, ":\n")
+      print(round(coef(mod), 4))
+
+      # 合并预测值
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # 评估指标：基于 test
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      rmse_vec  <- c(rmse_vec, sqrt(mean((lp_test - clinical_df_test$OSmonth)^2)))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec   <- c(aic_vec, AIC(cox_model))
+      bic_vec   <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+  
+  # 跳过空数据
+  if (nrow(df_all) == 0) next
+  
+  # ✅ Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+  
+  # ✅ Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # ✅ Log-rank 分组
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # ✅ 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_RMSE = round(mean(rmse_vec), 4),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q_x 的结果
+final_df <- bind_rows(final_result_list)
+
+# 打印最终结果表格
+print(final_df)
+
+```
+
+
+```{r}
+# === 加载包 ===
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# === 设置路径 ===
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# === 初始化结果表 ===
+final_result_list <- list()
+
+# === Bootstrap C-index 函数 ===
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# === 主循环 ===
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  loglik_vec <- c(); null_loglik_vec <- c(); aic_vec <- c(); bic_vec <- c(); rmse_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+
+    try({
+      # === 读取数据 ===
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+
+      # === 构建 full model ===
+      lambda_cols <- grep("^lambda_", names(clinical_df_train), value = TRUE)
+      cox_formula <- as.formula(paste("Surv(OSmonth, Patientstatus) ~ clinical_type + grade + age +", paste(lambda_cols, collapse = " + ")))
+      mod <- coxph(cox_formula, data = clinical_df_train)
+
+      # === 构建 null model（只包含 age）===
+      mod_null <- coxph(Surv(OSmonth, Patientstatus) ~ age, data = clinical_df_train)
+
+      # === 存储 logLik / AIC / BIC ===
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(mod)))
+      null_loglik_vec <- c(null_loglik_vec, as.numeric(logLik(mod_null)))
+      aic_vec <- c(aic_vec, AIC(mod))
+      bic_vec <- c(bic_vec, BIC(mod))
+
+      # === 添加预测 lp，合并 test folds ===
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # === 计算 RMSE ===
+      rmse <- sqrt(mean((lp_test - clinical_df_test$OSmonth)^2))
+      rmse_vec <- c(rmse_vec, rmse)
+    }, silent = TRUE)
+  }
+
+  # === 跳过空数据 ===
+  if (nrow(df_all) == 0) next
+
+  # === C-index ===
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+
+  # === Bootstrap CI ===
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  # === McFadden R2 ===
+  full_loglik <- mean(loglik_vec)
+  null_loglik <- mean(null_loglik_vec)
+  mcfadden_r2 <- 1 - (full_loglik / null_loglik)
+
+  # === 汇总结果 ===
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RMSE = round(mean(rmse_vec), 4),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    McFadden_R2 = round(mcfadden_r2, 4)
+  )
+}
+
+# === 合并所有 q 的结果 ===
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+```
+
+
+
+
+
+```{r}
+# BSNMani model with clinical covariates(age) and lambda - Full model with penalized Cox for convergence
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# Root directory
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# Initialize results list
+final_result_list <- list()
+
+# Bootstrap function using penalized full model
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  lambda_cols <- grep("^lambda_", names(d), value = TRUE)
+  fmla <- as.formula(paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = "+")))
+  mod <- try(coxph(fmla, data = d, control = coxph.control(iter.max = 100, eps = 1e-6), ties = "breslow", singular.ok = TRUE), silent = TRUE)
+  if (inherits(mod, "try-error")) return(NA)
+  lp <- predict(mod, type = "lp")
+  concordance(Surv(d$OSmonth, d$Patientstatus) ~ lp, reverse = TRUE)$concordance
+}
+
+# Main loop
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+
+    try({
+      df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+
+      lambda_cols <- grep("^lambda_", names(df_train), value = TRUE)
+      fmla <- as.formula(paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = "+")))
+
+      mod <- coxph(fmla, data = df_train, control = coxph.control(iter.max = 100, eps = 1e-6), ties = "breslow", singular.ok = TRUE)
+      cat("📌 Variables used in model for", q_name, ", fold", fold_id, ":", length(coef(mod)), "variables\n")
+      if (length(coef(mod)) == 0 || any(is.na(coef(mod)))) {
+        cat("⚠️ Model dropped all variables for", q_name, "fold", fold_id, "\n")
+        next
+      }
+
+      lp_test <- predict(mod, newdata = df_test, type = "lp")
+      df_test$lp <- lp_test
+      df_all <- rbind(df_all, df_test)
+
+      surv_obj <- Surv(df_test$OSmonth, df_test$Patientstatus)
+      test_mod <- coxph(surv_obj ~ lp, data = df_test)
+      rss_vec  <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(test_mod)))
+      aic_vec    <- c(aic_vec, AIC(test_mod))
+      bic_vec    <- c(bic_vec, BIC(test_mod))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  cindex_combined <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ df_all$lp, reverse = TRUE)$concordance
+
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1), na.rm = TRUE),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# Combine and print
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+
+```
+
+
+
+
+model with clinical covariates and lambda(full model)
+```{r}
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# # 输出诊断文件的路径（可换成本地路径）
+# diagnostics_root <- "cox_model_diagnostics"
+# dir.create(diagnostics_root, showWarnings = FALSE)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+final_result_list <- list()
+
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  lambda_cols <- grep("^lambda_", names(d), value = TRUE)
+  if (length(lambda_cols) == 0) return(NA)
+  cox_formula <- as.formula(
+    paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = " + "))
+  )
+  mod <- coxph(cox_formula, data = d)
+  lp <- predict(mod, type = "lp")
+  concordance(Surv(d$OSmonth, d$Patientstatus) ~ lp, reverse = TRUE)$concordance
+}
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+
+    try({
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+
+      lambda_cols <- grep("^lambda_", names(clinical_df_test), value = TRUE)
+      if (length(lambda_cols) == 0) {
+        cat("⚠️ Skipping due to no lambda columns\n")
+        next
+      }
+
+      cox_formula <- as.formula(
+        paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = " + "))
+      )
+
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(cox_formula, data = clinical_df_test)
+      lp_test <- predict(cox_model, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      rss_vec <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec <- c(aic_vec, AIC(cox_model))
+      bic_vec <- c(bic_vec, BIC(cox_model))
+
+      # === 🔍 Save diagnostics ===
+      HR <- exp(coef(cox_model))
+      zph <- cox.zph(cox_model)
+      concord <- summary(cox_model)$concordance
+
+      diag_out <- data.frame(
+        Variable = names(HR),
+        HazardRatio = round(HR, 4),
+        PH_pvalue = round(zph$table[, "p"], 4),
+        row.names = NULL
+      )
+
+      diag_out$Q <- q_name
+      diag_out$Fold <- fold_id
+      diag_out$Concordance <- round(concord[1], 4)
+
+      # write.csv(diag_out,
+      #           file = file.path(diagnostics_root, paste0("diagnostics_", q_name, "_fold", fold_id, ".csv")),
+      #           row.names = FALSE)
+
+    }, silent = FALSE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  cindex_combined <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ df_all$lp, reverse = TRUE)$concordance
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+final_df <- bind_rows(final_result_list)
+print(final_df)
+```
+
+```{r}
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# # 输出诊断文件的路径（可换成本地路径）
+# diagnostics_root <- "cox_model_diagnostics"
+# dir.create(diagnostics_root, showWarnings = FALSE)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+final_result_list <- list()
+
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  lambda_cols <- grep("^lambda_", names(d), value = TRUE)
+  if (length(lambda_cols) == 0) return(NA)
+  cox_formula <- as.formula(
+    paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = " + "))
+  )
+  mod <- coxph(cox_formula, data = d)
+  lp <- predict(mod, type = "lp")
+  concordance(Surv(d$OSmonth, d$Patientstatus) ~ lp, reverse = TRUE)$concordance
+}
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+
+    try({
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+
+      lambda_cols <- grep("^lambda_", names(clinical_df_test), value = TRUE)
+      if (length(lambda_cols) == 0) {
+        cat("⚠️ Skipping due to no lambda columns\n")
+        next
+      }
+
+      cox_formula <- as.formula(
+        paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = " + "))
+      )
+
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(cox_formula, data = clinical_df_test)
+      # ✅ 添加收敛判断逻辑
+      if (inherits(cox_model, "coxph")) {
+        if (!cox_model$converged) {
+          cat("❌ Cox model did NOT converge for", q_name, "fold", fold_id, "\n")
+        } else {
+          cat("✅ Cox model converged for", q_name, "fold", fold_id, "\n")
+        }
+      } else {
+        cat("⚠️ Cox model construction failed for", q_name, "fold", fold_id, "\n")
+        next
+      }
+      
+      lp_test <- predict(cox_model, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      rss_vec <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec <- c(aic_vec, AIC(cox_model))
+      bic_vec <- c(bic_vec, BIC(cox_model))
+
+      # === 🔍 Save diagnostics ===
+      HR <- exp(coef(cox_model))
+      zph <- cox.zph(cox_model)
+      concord <- summary(cox_model)$concordance
+
+      diag_out <- data.frame(
+        Variable = names(HR),
+        HazardRatio = round(HR, 4),
+        PH_pvalue = round(zph$table[, "p"], 4),
+        row.names = NULL
+      )
+
+      diag_out$Q <- q_name
+      diag_out$Fold <- fold_id
+      diag_out$Concordance <- round(concord[1], 4)
+
+      # write.csv(diag_out,
+      #           file = file.path(diagnostics_root, paste0("diagnostics_", q_name, "_fold", fold_id, ".csv")),
+      #           row.names = FALSE)
+
+    }, silent = FALSE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  cindex_combined <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ df_all$lp, reverse = TRUE)$concordance
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+final_df <- bind_rows(final_result_list)
+print(final_df)
+```
+
+
+
+```{r}
+# BSNMani model with clinical covariates(age) and lambda - using glmnet for ridge-penalized Cox model
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+library(glmnet)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+final_result_list <- list()
+
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  lambda_cols <- grep("^lambda_", names(d), value = TRUE)
+  if (length(lambda_cols) == 0) return(NA)
+  x <- model.matrix(~ age + ., data = d[, c("age", lambda_cols)], sparse = TRUE)[, -1]
+  y <- Surv(d$OSmonth, d$Patientstatus)
+  fit <- cv.glmnet(x, y, family = "cox", alpha = 0)
+  lp <- predict(fit, newx = x, s = "lambda.min", type = "link")
+  concordance(Surv(d$OSmonth, d$Patientstatus) ~ as.numeric(lp), reverse = TRUE)$concordance
+}
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+
+    try({
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+
+      lambda_cols <- grep("^lambda_", names(clinical_df_test), value = TRUE)
+      if (length(lambda_cols) == 0) {
+        cat("⚠️ Skipping due to no lambda columns\n")
+        next
+      }
+
+      x <- model.matrix(~ age + ., data = clinical_df_test[, c("age", lambda_cols)], sparse = TRUE)[, -1]
+      y <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      fit <- cv.glmnet(x, y, family = "cox", alpha = 0)
+      lp_test <- predict(fit, newx = x, s = "lambda.min", type = "link")
+      clinical_df_test$lp <- as.numeric(lp_test)
+      df_all <- rbind(df_all, clinical_df_test)
+
+      rss_vec <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, NA)
+      aic_vec <- c(aic_vec, NA)
+      bic_vec <- c(bic_vec, NA)
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  cindex_combined <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ df_all$lp, reverse = TRUE)$concordance
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = NA,
+    Mean_AIC = NA,
+    Mean_BIC = NA,
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+
+```
+
+
+
+```{r}
+# BSNMani model with clinical covaraites(age) and lambda (lp)
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果表
+final_result_list <- list()
+
+# bootstrap 函数
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 主循环
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  # 合并所有 test folds
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # test data
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # Cox 模型拟合指标 (逐 fold)
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+      rss_vec <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec <- c(aic_vec, AIC(cox_model))
+      bic_vec <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+  
+  # 跳过空数据
+  if (nrow(df_all) == 0) next
+  
+  # ✅ Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+  
+  # ✅ Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # ✅ Log-rank 分组
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # ✅ 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q_x 的结果
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+# 可选保存
+# write.csv(final_df, file = file.path(clinical_root, "final_model_summary_mixed.csv"), row.names = FALSE)
+
+```
+
+model with only lambda(lp model)
+```{r}
+# model with only lambda
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果列表
+final_result_list <- list()
+
+# bootstrap 函数定义
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 遍历所有 q_x 文件夹
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  df_all <- data.frame()
+  rss_vec <- c(); rmse_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # 加载数据
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+
+      # 构建 baseline 模型（仅用 lambda）
+      lambda_cols <- grep("^lambda_\\d+", names(clinical_df_train), value = TRUE)
+      fmla <- as.formula(paste("Surv(OSmonth, Patientstatus) ~", paste(lambda_cols, collapse = " + ")))
+      mod_baseline <- coxph(fmla, data = clinical_df_train)
+
+      # 预测并收集
+      lp_test <- predict(mod_baseline, newdata = clinical_df_test, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # 单 fold 拟合指标
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      rmse_vec  <- c(rmse_vec, sqrt(mean((lp_test - clinical_df_test$OSmonth)^2)))  # ✅ 新增 RMSE
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec    <- c(aic_vec, AIC(cox_model))
+      bic_vec    <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+  
+  # Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+
+  # Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # Log-rank 测试
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_RMSE = round(mean(rmse_vec), 4),  # ✅ 新增 RMSE
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q 的结果并输出
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+# 如需保存
+# write.csv(final_df, file = file.path(clinical_root, "final_model_summary_lambda_only.csv"), row.names = FALSE)
+
+
+
+```
+
+model with only lambda(full)
+```{r}
+# model with only lambda
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果列表
+final_result_list <- list()
+
+# bootstrap 函数定义
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 遍历所有 q_x 文件夹
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # 加载数据
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+
+      # 构建 baseline 模型（仅用 lambda）
+      lambda_cols <- grep("^lambda_\\d+", names(clinical_df_train), value = TRUE)
+      fmla <- as.formula(paste("Surv(OSmonth, Patientstatus) ~", paste(lambda_cols, collapse = " + ")))
+      mod_baseline <- coxph(fmla, data = clinical_df_train)
+
+      # 预测
+      clinical_df_test$lp <- predict(mod_baseline, newdata = clinical_df_test, type = "lp")
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # ✅ 替换：直接在测试集上建全模型
+      fmla_test <- as.formula(paste("Surv(OSmonth, Patientstatus) ~", paste(lambda_cols, collapse = " + ")))
+      cox_model <- coxph(fmla_test, data = clinical_df_test)
+
+      # 拟合指标（仍使用预测 lp）
+      lp_test <- predict(cox_model, type = "lp")
+      clinical_df_test$lp <- lp_test  # 重写 lp 为 test-model 下的评分
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec    <- c(aic_vec, AIC(cox_model))
+      bic_vec    <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+  
+  # Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+
+  # Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # Log-rank 测试
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q 的结果并输出
+final_df <- bind_rows(final_result_list)
+print(final_df)
+```
+
+model with only clinical covariates(age+clinical_type+grade)(lp model)
+```{r}
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果列表
+final_result_list <- list()
+
+# bootstrap 函数定义
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 遍历所有 q_x 文件夹
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  df_all <- data.frame()
+  rss_vec <- c(); rmse_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      # 加载数据
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+
+      # 构建 baseline 模型（仅用 age）
+      mod_baseline <- coxph(Surv(OSmonth, Patientstatus) ~ age, data = clinical_df_train)
+
+      # 预测并收集
+      lp_test <- predict(mod_baseline, newdata = clinical_df_test, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # 单 fold 拟合指标
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      rmse_vec  <- c(rmse_vec, sqrt(mean((lp_test - clinical_df_test$OSmonth)^2)))  # ✅ 新增 RMSE
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec    <- c(aic_vec, AIC(cox_model))
+      bic_vec    <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+  
+  # Combined C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+
+  # Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+  
+  # Log-rank 测试
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_RMSE = round(mean(rmse_vec), 4),  # ✅ 添加到汇总输出
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q 的结果并输出
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+# # 保存 CSV
+# write.csv(final_df, file = file.path(clinical_root, "final_model_summary_baseline_age_only.csv"), row.names = FALSE)
+
+```
+
+lp model only cli(q=4)
+```{r}
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+
+# 仅处理 q_4 文件夹
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+q_dirs <- q_dirs[basename(q_dirs) == "q_4"]
+
+# 初始化结果列表
+final_result_list <- list()
+coefficients_vec <- list()  # 用于保存每个 fold 的模型系数
+
+# bootstrap 函数
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+# 遍历每个 q 文件夹（只有 q_4）
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  rss_vec <- c(); rmse_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+
+    try({
+      # 加载数据
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_test  <- readRDS(file.path(test_path,  paste0("clinical_df_test_",  q_name, "_fold_", fold_id, "_test.RDS")))
+
+      # 构建 Cox 模型（baseline，只包含 age）
+      mod_baseline <- coxph(Surv(OSmonth, Patientstatus) ~ age + clinical_type + grade, data = clinical_df_train)
+
+      # 保存系数
+      coefficients_vec[[paste0("fold_", fold_id)]] <- coef(mod_baseline)
+
+      # 预测风险分数
+      lp_test <- predict(mod_baseline, newdata = clinical_df_test, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      # 用预测分数再拟合 Cox 模型（仅用于 AIC/BIC/LogLik）
+      surv_obj <- Surv(clinical_df_test$OSmonth, clinical_df_test$Patientstatus)
+      cox_model <- coxph(surv_obj ~ lp, data = clinical_df_test)
+
+      # 收集指标
+      rss_vec   <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      rmse_vec  <- c(rmse_vec, sqrt(mean((lp_test - clinical_df_test$OSmonth)^2)))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec    <- c(aic_vec, AIC(cox_model))
+      bic_vec    <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  # C-index
+  cindex_combined <- concordance(Surv(OSmonth, Patientstatus) ~ lp, data = df_all, reverse = TRUE)$concordance
+
+  # Bootstrap CI for C-index
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  # Log-rank test（按 tertile 分组）
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_RMSE = round(mean(rmse_vec), 4),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并输出结果
+final_df <- bind_rows(final_result_list)
+cat("\n📊 Final Summary for q_4:\n")
+print(final_df)
+
+# 输出每个 fold 的模型系数
+cat("\n Coefficients from CoxPH ~ clinical covriates(per fold):\n")
+print(coefficients_vec)
+
+```
+
+
+
+
+model with only clinical covariates(age)(full model)
+```{r}
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+final_result_list <- list()
+
+# ✅ bootstrap 函数（仍然使用 lp 排序）
+cindex_fn <- function(data, indices) {
+  d <- data[indices, ]
+  concordance(Surv(OSmonth, Patientstatus) ~ lp, data = d, reverse = TRUE)$concordance
+}
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+  
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+  
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    test_path <- file.path(fold_path, "test", "g2_survival")
+    
+    try({
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+
+      # ✅ 直接在测试集上构建全模型（只用 age）
+      cox_model <- coxph(Surv(OSmonth, Patientstatus) ~ age, data = clinical_df_test)
+      lp_test <- predict(cox_model, type = "lp")
+      clinical_df_test$lp <- lp_test
+      df_all <- rbind(df_all, clinical_df_test)
+
+      rss_vec <- c(rss_vec, sum((lp_test - mean(lp_test))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(cox_model)))
+      aic_vec <- c(aic_vec, AIC(cox_model))
+      bic_vec <- c(bic_vec, BIC(cox_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  # ✅ Combined C-index
+  cindex_combined <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ df_all$lp, reverse = TRUE)$concordance
+
+  # ✅ Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  # ✅ Log-rank 分组
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  # ✅ 汇总结果
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q_x 的结果
+final_df <- bind_rows(final_result_list)
+print(final_df)
+
+# 可选：保存 CSV
+# write.csv(final_df, file = file.path(clinical_root, "final_model_summary_baseline_age_only_full_model.csv"), row.names = FALSE)
+
+```
+
+km curve q=2 253 patients
+```{r}
+library(survival)
+library(survminer)
+
+# === 设定文件路径 ===
+root_path <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/final_q2/q_2/model_fit"
+
+# === 读取 Cox 模型与数据 ===
+mod <- readRDS(file.path(root_path, "g2_survival", "g2_survival_res_q_2.RDS"))
+lp <- readRDS(file.path(root_path, "g2_survival", "lp_q_2.RDS"))
+clinical_df <- readRDS(file.path(root_path, "g2_survival", "clinical_df_q_2.RDS"))
+
+# === 添加 risk score 和分组 ===
+clinical_df$risk_score <- lp
+clinical_df$risk_group <- ifelse(lp > median(lp), "Low risk", "High risk")
+
+# === 创建生存对象并拟合 Kaplan-Meier 模型 ===
+surv_obj <- Surv(clinical_df$OSmonth, clinical_df$Patientstatus)
+fit <- survfit(surv_obj ~ risk_group, data = clinical_df)
+
+# === 计算并打印 C-index ===
+c_index <- concordance(surv_obj ~ risk_score, data = clinical_df, reverse = TRUE)$concordance
+cat("C-index =", round(c_index, 4), "\n")
+
+# === 绘图 ===
+p <- ggsurvplot(
+  fit,
+  data = clinical_df,
+  risk.table = TRUE,
+  pval = TRUE,
+  conf.int = TRUE,
+  palette = c("blue", "red"),
+  legend.title = "Risk Group",
+  legend.labs = c("Low risk", "High risk"),
+  xlab = "Time (Months)",
+  ylab = "Survival Probability",
+  title = "Kaplan-Meier Curve by Risk Group (q = 2)",
+  risk.table.y.text.col = TRUE,
+  risk.table.height = 0.25,
+  ggtheme = theme_minimal()
+)
+
+# === 添加 C-index 注释 ===
+p$plot <- p$plot +
+  annotate("text", x = 5, y = 0.1,
+           label = paste0("C-index = ", round(c_index, 4)),
+           hjust = 0, size = 5)
+
+# === 显示图形 ===
+print(p)
+
+
+# 提取 Cox 模型的回归系数
+coef_vector <- coef(mod)
+
+# 打印每个变量和其对应的系数
+cat("=== Cox 模型系数 ===\n")
+for (i in seq_along(coef_vector)) {
+  cat(names(coef_vector)[i], ":", round(coef_vector[i], 4), "\n")
+}
+
+```
+
+
+
+clinical curve
+```{r}
+library(survival)
+library(dplyr)
+library(ggplot2)
+
+# === 合并 test folds (q = 4) ===
+q_value <- "q_4"
+clinical_root <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/smoothie_BSNMani_output"
+q_path <- file.path(clinical_root, q_value)
+
+df_all <- data.frame()
+for (fold_id in 1:5) {
+  fold_path <- file.path(q_path, paste0("fold_", fold_id), "test", "g2_survival")
+  clinical_df <- readRDS(file.path(fold_path, paste0("clinical_df_test_", q_value, "_fold_", fold_id, "_test.RDS")))
+  df_all <- rbind(df_all, clinical_df)
+}
+
+# 确保因子列正确
+df_all$clinical_type <- as.factor(df_all$clinical_type)
+df_all$grade <- as.factor(df_all$grade)
+
+# === 拟合 Cox 模型 ===
+lambda_cols <- grep("^lambda_", names(df_all), value = TRUE)
+
+mod_age    <- coxph(Surv(OSmonth, Patientstatus) ~ age + clinical_type + grade, data = df_all)
+mod_lambda <- coxph(as.formula(paste("Surv(OSmonth, Patientstatus) ~", paste(lambda_cols, collapse = "+"))), data = df_all)
+mod_mixed  <- coxph(as.formula(paste("Surv(OSmonth, Patientstatus) ~ age + clinical_type + grade +", paste(lambda_cols, collapse = "+"))), data = df_all)
+
+# === 中位预测样本 ===
+mode_value <- function(x) names(which.max(table(x)))
+newdata <- data.frame(
+  age = median(df_all$age, na.rm = TRUE),
+  clinical_type = factor(mode_value(df_all$clinical_type), levels = levels(df_all$clinical_type)),
+  grade = factor(mode_value(df_all$grade), levels = levels(df_all$grade))
+)
+for (col in lambda_cols) {
+  newdata[[col]] <- median(df_all[[col]], na.rm = TRUE)
+}
+
+# === 获取拟合曲线 ===
+sf_age    <- survfit(mod_age, newdata = newdata)
+sf_lambda <- survfit(mod_lambda, newdata = newdata)
+sf_mixed  <- survfit(mod_mixed, newdata = newdata)
+
+df_pred <- bind_rows(
+  data.frame(time = sf_age$time, surv = sf_age$surv, model = "Clinical Only"),
+  data.frame(time = sf_lambda$time, surv = sf_lambda$surv, model = "Lambda Only"),
+  data.frame(time = sf_mixed$time, surv = sf_mixed$surv, model = "Clinical + Lambda")
+)
+
+# === 加载真实观察数据 ===
+obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_core_numeric.RDS")
+sf_real <- survfit(Surv(OSmonth, Patientstatus) ~ 1, data = obj)
+# sf_real <- survfit(Surv(OSmonth, Patientstatus) ~ 1, data = df_all)
+df_real <- data.frame(time = sf_real$time, surv = sf_real$surv, model = "Observed")
+
+# # === 加载完整真实数据并随机抽样 ===
+# obj <- readRDS("C:/Users/17790/Desktop/BSNMANi/BC/clinical_df_core_numeric.RDS")
+# 
+# set.seed(42)  # 为确保可重复
+# obj_sample <- obj[sample(nrow(obj), 202), ]  # 随机抽样 202 个
+# 
+# sf_real <- survfit(Surv(OSmonth, Patientstatus) ~ 1, data = obj_sample)
+# df_real <- data.frame(time = sf_real$time, surv = sf_real$surv, model = "Observed")
+
+df_all_curves <- bind_rows(df_pred, df_real)
+
+# === 设置线型和颜色 ===
+line_types <- c(
+  "Observed" = "solid",
+  "Clinical Only" = "dashed",
+  "Lambda Only" = "dashed",
+  "Clinical + Lambda" = "dashed"
+)
+line_colors <- c(
+  "Observed" = "black",
+  "Clinical Only" = "#E41A1C",
+  "Lambda Only" = "#377EB8",
+  "Clinical + Lambda" = "#4DAF4A"
+)
+
+# === 绘图 ===
+ggplot(df_all_curves, aes(x = time, y = surv, color = model, linetype = model)) +
+  geom_step(size = 1.2) +
+  scale_color_manual(values = line_colors) +
+  scale_linetype_manual(values = line_types) +
+  labs(
+    title = "Predicted vs. Observed Survival Curves (q = 4)",
+    x = "Time (Months)",
+    y = "Survival Probability",
+    color = "Model",
+    linetype = "Model"
+  ) +
+  theme_minimal(base_size = 14) +
+  theme(
+    legend.position = "right",       # 放右侧
+    legend.direction = "vertical",   # 垂直排列
+    legend.title = element_text(face = "bold"),
+    legend.text = element_text(size = 10),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+
+```
+
+```{r}
+# Step 1: 预测每个模型的线性预测值
+df_all$lp_age <- predict(mod_age, newdata = df_all, type = "lp")
+df_all$lp_lambda <- predict(mod_lambda, newdata = df_all, type = "lp")
+df_all$lp_mixed <- predict(mod_mixed, newdata = df_all, type = "lp")
+
+# Step 2: 根据中位风险值分组
+df_all$group_age <- cut(df_all$lp_age, breaks = quantile(df_all$lp_age, probs = c(0, 0.5, 1)), labels = c("Low", "High"), include.lowest = TRUE)
+df_all$group_lambda <- cut(df_all$lp_lambda, breaks = quantile(df_all$lp_lambda, probs = c(0, 0.5, 1)), labels = c("Low", "High"), include.lowest = TRUE)
+df_all$group_mixed <- cut(df_all$lp_mixed, breaks = quantile(df_all$lp_mixed, probs = c(0, 0.5, 1)), labels = c("Low", "High"), include.lowest = TRUE)
+
+# Step 3: 拟合 Kaplan-Meier 曲线
+fit_age <- survfit(Surv(OSmonth, Patientstatus) ~ group_age, data = df_all)
+fit_lambda <- survfit(Surv(OSmonth, Patientstatus) ~ group_lambda, data = df_all)
+fit_mixed <- survfit(Surv(OSmonth, Patientstatus) ~ group_mixed, data = df_all)
+
+# Step 4: 生成并合并数据用于绘图
+library(survminer)
+df_age <- surv_summary(fit_age, data = df_all) %>% mutate(model = "Clinical Only")
+df_lambda <- surv_summary(fit_lambda, data = df_all) %>% mutate(model = "Lambda Only")
+df_mixed <- surv_summary(fit_mixed, data = df_all) %>% mutate(model = "Clinical + Lambda")
+df_km <- bind_rows(df_age, df_lambda, df_mixed)
+
+# Step 5: 绘图（带 facet）
+ggplot(df_km, aes(x = time, y = surv, color = strata)) +
+  geom_step(size = 1.1) +
+  facet_wrap(~ model) +
+  labs(
+    title = "Kaplan-Meier Curves by Model-Predicted Risk (q = 4)",
+    x = "Time (Months)",
+    y = "Survival Probability",
+    color = "Predicted Risk Group"
+  ) +
+  scale_color_manual(values = c("Low" = "#377EB8", "High" = "#E41A1C")) +
+  theme_minimal(base_size = 14) +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    legend.position = "bottom"
+  )
+```
+
+
+
+```{r}
+cat("\n--- Age Only Model Coefficients ---\n")
+print(coef(mod_age))
+
+cat("\n--- Lambda Only Model Coefficients ---\n")
+print(coef(mod_lambda))
+
+cat("\n--- Age + Lambda Model Coefficients ---\n")
+print(coef(mod_mixed))
+```
+
+
+```{r}
+cat("\n--- Age + Lambda Model Hazard Ratios (exp(coef)) ---\n")
+print(exp(coef(mod_mixed)))   # HRs
+
+cat("\n--- Proportional Hazards Test (cox.zph) for Mixed Model ---\n")
+zph_result <- cox.zph(mod_mixed)
+print(zph_result)
+```
+
+```{r}
+# 清洗非法时间：只保留生存时间 > 0
+clinical_df_test <- clinical_df_test %>% filter(OSmonth > 0)
+
+# 拟合 AFT 模型（Weibull）
+aft_model <- survreg(Surv(OSmonth, Patientstatus) ~ age + lambda_1 + lambda_2 + lambda_3 + lambda_4,
+                     data = clinical_df_test,
+                     dist = "weibull")
+
+# 输出结果
+summary(aft_model)
+cat("\n--- AFT Acceleration Factors (exp(coef)) ---\n")
+print(exp(coef(aft_model)))
+```
+
+```{r}
+# Step 1: 获取 AFT 模型的预测生存时间（通常为对数生存时间的期望）
+lp_pred <- predict(aft_model, type = "lp")  # 对数生存时间（线性预测器）
+
+# Step 2: 构造风险排序（生存时间越长，风险越低）
+# 所以我们可以直接使用负 lp_pred 排序作为“风险评分”
+risk_score <- -lp_pred
+
+# Step 3: 计算 C-index
+c_index_aft <- concordance(Surv(OSmonth, Patientstatus) ~ risk_score, data = clinical_df_test, reverse = TRUE)$concordance
+
+cat("\n--- AFT Model Concordance Index (C-index) ---\n")
+print(round(c_index_aft, 4))
+```
+
+
+AFT model with clinical covariates and lambda
+```{r}
+#AFC model clinical covariates and lambda
+library(survival)
+library(dplyr)
+library(tidyr)
+library(boot)
+library(survminer)
+
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+final_result_list <- list()
+
+# ✅ Bootstrap 函数（AFT 模型）
+cindex_fn_aft <- function(data, indices) {
+  d <- data[indices, ]
+  d <- d %>% filter(OSmonth > 0)
+  lambda_cols <- grep("^lambda_", names(d), value = TRUE)
+  if (length(lambda_cols) == 0) return(NA)
+  aft_formula <- as.formula(
+    paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = " + "))
+  )
+  mod <- survreg(aft_formula, data = d, dist = "weibull")
+  lp <- predict(mod, type = "lp")
+  risk_score <- -lp
+  concordance(Surv(d$OSmonth, d$Patientstatus) ~ risk_score, data = d, reverse = TRUE)$concordance
+}
+
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)
+  cat("\n▶️ Processing", q_name, "\n")
+
+  df_all <- data.frame()
+  rss_vec <- c(); loglik_vec <- c(); aic_vec <- c(); bic_vec <- c()
+
+  for (fold_id in 1:5) {
+    fold_path <- file.path(q_path, paste0("fold_", fold_id), "test", "g2_survival")
+    
+    try({
+      clinical_df_test <- readRDS(file.path(fold_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- clinical_df_test %>% filter(OSmonth > 0)
+      
+      lambda_cols <- grep("^lambda_", names(clinical_df_test), value = TRUE)
+      if (length(lambda_cols) == 0) {
+        cat("⚠️ Skipping due to no lambda columns\n")
+        next
+      }
+
+      aft_formula <- as.formula(
+        paste("Surv(OSmonth, Patientstatus) ~ age +", paste(lambda_cols, collapse = " + "))
+      )
+      aft_model <- survreg(aft_formula, data = clinical_df_test, dist = "weibull")
+
+      lp_pred <- predict(aft_model, type = "lp")  # log survival time
+      risk_score <- -lp_pred                      # higher risk → shorter survival
+
+      clinical_df_test$lp <- risk_score  # still call it lp for consistency
+      df_all <- rbind(df_all, clinical_df_test)
+
+      rss_vec <- c(rss_vec, sum((risk_score - mean(risk_score))^2))
+      loglik_vec <- c(loglik_vec, as.numeric(logLik(aft_model)))
+      aic_vec <- c(aic_vec, AIC(aft_model))
+      bic_vec <- c(bic_vec, BIC(aft_model))
+    }, silent = TRUE)
+  }
+
+  if (nrow(df_all) == 0) next
+
+  # ✅ Combined C-index
+  cindex_combined <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ df_all$lp, data = df_all, reverse = TRUE)$concordance
+
+  # ✅ Bootstrap CI
+  set.seed(42)
+  boot_cindex <- boot(df_all, statistic = cindex_fn_aft, R = 1000)
+  ci_bounds <- boot.ci(boot_cindex, type = "perc")$percent[4:5]
+
+  # ✅ Risk grouping
+  df_all$risk_group <- cut(df_all$lp,
+                           breaks = quantile(df_all$lp, probs = c(0, 1/3, 2/3, 1)),
+                           include.lowest = TRUE,
+                           labels = c("Low", "Med", "High"))
+  surv_diff <- survdiff(Surv(OSmonth, Patientstatus) ~ risk_group, data = df_all)
+  logrank_p <- 1 - pchisq(surv_diff$chisq, df = 2)
+
+  final_result_list[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_combined, 4),
+    CI_Lower = round(ci_bounds[1], 4),
+    CI_Upper = round(ci_bounds[2], 4),
+    Mean_RSS = round(mean(rss_vec), 2),
+    Mean_LogLik = round(mean(loglik_vec), 2),
+    Mean_AIC = round(mean(aic_vec), 2),
+    Mean_BIC = round(mean(bic_vec), 2),
+    LogRank_P = signif(logrank_p, 4)
+  )
+}
+
+# 合并所有 q 的结果
+final_df <- bind_rows(final_result_list)
+print(final_df)
+```
+
+
+```{r}
+library(survival)
+library(dplyr)
+
+# 根目录路径
+clinical_root <- "C:/Users/17790/Desktop/BSNMani/clinical"
+
+# 获取所有 q_x 文件夹（如 q_3, q_4）
+q_dirs <- list.dirs(clinical_root, full.names = TRUE, recursive = FALSE)
+
+# 初始化结果表格
+all_cindex_results <- data.frame(
+  Q_Value = character(),
+  Fold = integer(),
+  Cindex_Train = numeric(),
+  Cindex_Test = numeric()
+)
+
+# 初始化列表存储所有 test folds
+combined_results <- list()
+
+# 遍历每个 q 文件夹
+for (q_path in q_dirs) {
+  q_name <- basename(q_path)  # e.g., "q_3"
+  cat("\n============================\n📁 Processing", q_name, "\n============================\n")
+  
+  # 初始化 q 对应的汇总数据
+  lp_all <- c()
+  df_all <- data.frame()
+  
+  for (fold_id in 1:5) {
+    cat("\n▶️ Processing fold", fold_id, "...\n")
+    
+    # 构造路径
+    fold_path <- file.path(q_path, paste0("fold_", fold_id))
+    train_path <- file.path(fold_path, "train", "g2_survival")
+    test_path  <- file.path(fold_path, "test", "g2_survival")
+    
+    # 尝试读取
+    try({
+      # 加载训练集
+      lp_train <- readRDS(file.path(train_path, paste0("lp_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      clinical_df_train <- readRDS(file.path(train_path, paste0("clinical_df_train_", q_name, "_fold_", fold_id, "_train.RDS")))
+      
+      # 加载测试集
+      lp_test <- readRDS(file.path(test_path, paste0("lp_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      clinical_df_test <- readRDS(file.path(test_path, paste0("clinical_df_test_", q_name, "_fold_", fold_id, "_test.RDS")))
+      
+      # 拼接所有 fold 的 test 结果
+      lp_all <- c(lp_all, lp_test)
+      df_all <- rbind(df_all, clinical_df_test)
+      
+      # 单 fold 的 c-index
+      c_train <- concordance(Surv(OSmonth, Patientstatus) ~ lp_train, data = clinical_df_train, reverse = TRUE)$concordance
+      c_test  <- concordance(Surv(OSmonth, Patientstatus) ~ lp_test,  data = clinical_df_test, reverse = TRUE)$concordance
+
+      
+      all_cindex_results <- rbind(all_cindex_results, data.frame(
+        Q_Value = q_name,
+        Fold = fold_id,
+        Cindex_Train = round(c_train, 4),
+        Cindex_Test = round(c_test, 4)
+      ))
+      
+      cat("✅", q_name, "Fold", fold_id, "- Train:", round(c_train, 4), "| Test:", round(c_test, 4), "\n")
+      
+    }, silent = TRUE)
+  }
+  
+  # 汇总 q_x 的所有 folds，计算整体 C-index
+  cindex_full <- concordance(Surv(df_all$OSmonth, df_all$Patientstatus) ~ lp_all, reverse = TRUE)$concordance
+
+  combined_results[[q_name]] <- data.frame(
+    Q_Value = q_name,
+    Combined_Cindex_Test = round(cindex_full, 4)
+  )
+}
+
+# # 合并结果为 data.frame
+# combined_cindex_df <- bind_rows(combined_results)
+# print("\n✅ Combined C-index from all folds:")
+# print(combined_cindex_df)
+library(tidyr)
+
+# 计算每个 q_x 的 test C-index 平均、最小和最大
+summary_cindex_df <- all_cindex_results %>%
+  group_by(Q_Value) %>%
+  summarise(
+    Mean_Cindex_Test = round(mean(Cindex_Test, na.rm = TRUE), 4),
+    Min_Cindex_Test = round(min(Cindex_Test, na.rm = TRUE), 4),
+    Max_Cindex_Test = round(max(Cindex_Test, na.rm = TRUE), 4)
+  ) %>%
+  ungroup()
+
+# 合并 combined c-index（full test set）结果
+combined_cindex_df <- bind_rows(combined_results)
+
+# 合并两表格
+final_cindex_summary <- left_join(summary_cindex_df, combined_cindex_df, by = "Q_Value")
+
+# 打印结果
+cat("\n✅ Final C-index Summary:\n")
+print(final_cindex_summary)
+
+# head(names(lp_test))
+# head(clinical_df_test$core)
+
+```
+
+q3 visualization
+```{r}
+# 设定路径（以 fold_1 为例）
+fold_path <- "C:/Users/17790/Desktop/BSNMani/clinical/q_3/fold_1"
+train_path <- file.path(fold_path, "train", "g2_survival")
+test_path  <- file.path(fold_path, "test", "g2_survival")
+
+# 加载文件
+mod <- readRDS(file.path(train_path, "g2_survival_res_q_3_fold_1_train.RDS"))
+clinical_df_test <- readRDS(file.path(test_path, "clinical_df_test_q_3_fold_1_test.RDS"))
+pred_res <- readRDS(file.path(test_path, "g2_survival_q_3_fold_1_test.RDS"))
+
+Lambda_mean_test <- pred_res$Lambda_mean
+mod_pred <- pred_res$mod_pred
+q_val <- ncol(Lambda_mean_test)  # 自动识别 q=3
+
+#1. Kaplan-Meier 曲线（按风险分组）
+library(survival)
+library(survminer)
+
+clinical_df_test$risk_group <- cut(mod_pred, 
+                                   breaks = quantile(mod_pred, probs = c(0, 1/3, 2/3, 1)), 
+                                   labels = c("Low", "Medium", "High"))
+
+fit <- survfit(Surv(OSmonth, Patientstatus) ~ risk_group, data = clinical_df_test)
+
+ggsurvplot(fit, data = clinical_df_test, pval = TRUE,
+           title = "Kaplan-Meier Curve by Predicted Risk (q = 3)",
+           legend.title = "Risk Group")
+
+#2. lambda 热图（结构可视化）
+library(pheatmap)
+
+pheatmap(Lambda_mean_test,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         show_colnames = TRUE,
+         main = "Heatmap of Lambda (q = 3, Test Set)")
+
+#3. PCA 可视化 lambda 空间（可区分性探索）
+pca <- prcomp(Lambda_mean_test, scale. = TRUE)
+pca_df <- data.frame(pca$x[, 1:2], status = clinical_df_test$Patientstatus)
+
+ggplot(pca_df, aes(PC1, PC2, color = as.factor(status))) +
+  geom_point(size = 2) +
+  theme_minimal() +
+  labs(title = "PCA of Lambda (q = 3)", color = "Status")
+
+#4. Cox 模型系数解释（查看 lambda 是否显著）
+summary(mod)  # 查看 lambda_1, lambda_2, lambda_3 的 HR 与 p 值
+
+#5. lambda 与年龄的相关性
+cor_vals <- apply(Lambda_mean_test, 2, function(x) cor(x, clinical_df_test$age))
+barplot(cor_vals, names.arg = paste0("λ", 1:q_val), 
+        main = "Correlation between Lambda and Age", ylab = "Pearson r")
+
+#6. Baseline Kaplan-Meier 曲线（按年龄分组）
+df <- clinical_df_test  # 使用 test 数据集
+df$age_group <- ifelse(df$age > median(df$age, na.rm = TRUE), "Older", "Younger")
+
+fit_baseline <- survfit(Surv(OSmonth, Patientstatus) ~ age_group, data = df)
+
+ggsurvplot(fit_baseline,
+           data = df,
+           pval = TRUE,
+           risk.table = TRUE,
+           conf.int = TRUE,
+           title = "Baseline Kaplan-Meier Curve by Age Group",
+           legend.title = "Age Group")
+
+```
+
+q4 visualization
+```{r}
+# 设置路径（q_4 fold_1）
+fold_path <- "C:/Users/17790/Desktop/BSNMani/clinical/q_4/fold_1"
+train_path <- file.path(fold_path, "train", "g2_survival")
+test_path  <- file.path(fold_path, "test", "g2_survival")
+
+# 加载文件
+mod <- readRDS(file.path(train_path, "g2_survival_res_q_4_fold_1_train.RDS"))
+clinical_df_test <- readRDS(file.path(test_path, "clinical_df_test_q_4_fold_1_test.RDS"))
+pred_res <- readRDS(file.path(test_path, "g2_survival_q_4_fold_1_test.RDS"))
+
+Lambda_mean_test <- pred_res$Lambda_mean
+mod_pred <- pred_res$mod_pred
+q_val <- ncol(Lambda_mean_test)  # 自动识别 q 的值（比如 4）
+
+# 1. Kaplan-Meier 曲线（按风险分组）
+library(survival)
+library(survminer)
+
+clinical_df_test$risk_group <- cut(mod_pred, 
+                                   breaks = quantile(mod_pred, probs = c(0, 1/3, 2/3, 1)), 
+                                   labels = c("Low", "Medium", "High"))
+
+fit <- survfit(Surv(OSmonth, Patientstatus) ~ risk_group, data = clinical_df_test)
+
+ggsurvplot(fit, data = clinical_df_test, pval = TRUE,
+           title = "Kaplan-Meier Curve by Predicted Risk (q = 4)",
+           legend.title = "Risk Group")
+
+# 2. lambda 热图（结构可视化）
+library(pheatmap)
+
+pheatmap(Lambda_mean_test,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         show_colnames = TRUE,
+         main = "Heatmap of Lambda (q = 4, Test Set)")
+
+# 3. PCA 可视化 lambda 空间（可区分性探索）
+pca <- prcomp(Lambda_mean_test, scale. = TRUE)
+pca_df <- data.frame(pca$x[, 1:2], status = clinical_df_test$Patientstatus)
+
+ggplot(pca_df, aes(PC1, PC2, color = as.factor(status))) +
+  geom_point(size = 2) +
+  theme_minimal() +
+  labs(title = "PCA of Lambda (q = 4)", color = "Status")
+
+# 4. Cox 模型系数解释（查看 lambda 是否显著）
+summary(mod)  # 查看 lambda_1 ~ lambda_4 的 HR 与 p 值
+
+# 5. lambda 与年龄的相关性
+cor_vals <- apply(Lambda_mean_test, 2, function(x) cor(x, clinical_df_test$age))
+barplot(cor_vals, names.arg = paste0("λ", 1:q_val), 
+        main = "Correlation between Lambda and Age", ylab = "Pearson r")
+
+# 6. Baseline Kaplan-Meier 曲线（按年龄分组）
+df <- clinical_df_test  # 使用 test 数据集
+df$age_group <- ifelse(df$age > median(df$age, na.rm = TRUE), "Older", "Younger")
+
+fit_baseline <- survfit(Surv(OSmonth, Patientstatus) ~ age_group, data = df)
+
+ggsurvplot(fit_baseline,
+           data = df,
+           pval = TRUE,
+           risk.table = TRUE,
+           conf.int = TRUE,
+           title = "Baseline Kaplan-Meier Curve by Age Group",
+           legend.title = "Age Group")
+```
+
+
+```{r}
+table(clinical_df_train$Patientstatus)
+table(clinical_df_test$Patientstatus)
+
+summary(mod)
+colSums(is.na(clinical_df_train))  # 检查缺失
+apply(clinical_df_train[, grepl("lambda", names(clinical_df_train))], 2, sd)
+
+table(clinical_df_test$Patientstatus)
+table(clinical_df_train$Patientstatus)
+
+```

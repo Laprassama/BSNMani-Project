@@ -1,0 +1,1141 @@
+full network
+```{R}
+rm(list = ls())
+
+subnetwork2_result_all <- read.table("C:/Users/17790/Desktop/BSNMANi/clinical/full_network.txt", 
+                                     header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+GO_df <- subset(subnetwork2_result_all, Category == "GO: Biological Process")
+KEGG_df <- subset(subnetwork2_result_all, Category == "Pathway")
+
+
+GO_df = GO_df[GO_df$q.value.FDR.B.H < 0.05,]
+GO_df = GO_df[order(-GO_df$Hit.Count.in.Query.List),]
+GO_df = GO_df[1:10,]
+
+KEGG_df = KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05,]
+KEGG_df = KEGG_df[order(-KEGG_df$Hit.Count.in.Query.List), ]
+KEGG_df = KEGG_df[!duplicated(KEGG_df$Name), ]
+KEGG_df = KEGG_df[1:5, ]
+
+enrichment_final = rbind(GO_df,KEGG_df)
+enrichment_final = na.omit(enrichment_final)
+
+colnames(enrichment_final)[1] = "Source"
+enrichment_final[,"GeneRatio"] = enrichment_final$Hit.Count.in.Query.List /28
+df = enrichment_final
+
+df$Name <- gsub("(.{40})", "\\1\n", df$Name)
+
+## begin to draw bubble plot
+library(ggplot2)
+library(dplyr)
+
+# 假设你已经将数据整理为 data_frame: df
+# 并包含 Source（GO_BP or KEGG）、Term、GeneRatio、Count、pValue
+
+# 为避免p值太小，转为-log10(pValue)
+df <- df %>%
+  mutate(logP = -log10(q.value.FDR.B.H))
+
+# 确保 term 顺序按照 logP 排列
+df$Name <- factor(df$Name, levels = df$Name[order(df$Source, df$logP)])
+
+# 绘制气泡图 + 分面
+ggplot(df, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "blue", high = "red", name = "-log10(p-value)") +
+  scale_size(range = c(3, 10)) +
+  labs(title = "KEGG and GO_BP Enrichment", 
+       x = "Gene Ratio", y = "Term") +
+  # theme_bw(base_size = 12) +
+  facet_wrap(~Source, scales = "free_y", ncol = 1) +  # 分面显示 KEGG 与 GO
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+
+  # theme(strip.text = element_text(face = "bold", size = 14),
+  #       axis.text.y = element_text(size = 10))
+
+# ## 尝试分别画图后拼接
+# library(ggplot2)
+# library(patchwork)  # 用于拼接图
+# 
+# # 假设 df 为全部数据，包含 Source（GO_BP/KEGG）、GeneRatio、pvalue、Count 等
+# 
+# # 转换 p-value
+# df$logP <- -log10(df$q.value.FDR.B.H)
+# 
+# # 按来源拆分数据
+# df_go <- subset(df, Source == "GO: Biological Process")
+# df_kegg <- subset(df, Source == "Pathway")
+# 
+# # GO 图
+# p1 <- ggplot(df_go, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+#   geom_point() +
+#   scale_color_gradient(low = "blue", high = "red") +
+#   scale_size(range = c(3, 10)) +
+#   labs(title = "Subnetwork3 - GO: Biological Process") +
+#   theme_bw()
+# 
+# # KEGG 图
+# p2 <- ggplot(df_kegg, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+#   geom_point() +
+#   scale_color_gradient(low = "blue", high = "red") +
+#   scale_size(range = c(3, 10)) +
+#   labs(title = "Subnetwork3 - Pathway") +
+#   theme_bw()
+# 
+# # 拼图
+# p1 / p2 + plot_layout(guides = "collect")
+```
+
+subnetwork1
+```{R}
+rm(list = ls())
+
+subnetwork2_result_all <- read.table("C:/Users/17790/Desktop/BSNMANi/clinical/subnetwork1.txt", 
+                                     header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+GO_df <- subset(subnetwork2_result_all, Category == "GO: Biological Process")
+KEGG_df <- subset(subnetwork2_result_all, Category == "Pathway")
+
+
+GO_df = GO_df[GO_df$q.value.FDR.B.H < 0.05,]
+GO_df = GO_df[order(-GO_df$Hit.Count.in.Query.List),]
+GO_df = GO_df[1:10,]
+
+# KEGG_df = KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05,]
+# KEGG_df = KEGG_df[order(-KEGG_df$Hit.Count.in.Query.List), ]
+# KEGG_df = KEGG_df[!duplicated(KEGG_df$Name), ]
+# KEGG_df = KEGG_df[1:5, ]
+
+KEGG_df <- KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05, ]
+KEGG_df <- KEGG_df[grepl("^KEGG", KEGG_df$Name), ]
+KEGG_df <- KEGG_df[!KEGG_df$Name %in% c(
+  "KEGG_ADHERENS_JUNCTION",
+  "KEGG_COLORECTAL_CANCER",
+  "KEGG_ENDOMETRIAL_CANCER",
+  "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION",
+  "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_MAPK_SIGNALING_PATHWAY",
+  "KEGG_MELANOMA",
+  "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+  "KEGG_PANCREATIC_CANCER",
+  "KEGG_PATHWAYS_IN_CANCER",
+  "KEGG_PROSTATE_CANCER",
+  "KEGG_THYROID_CANCER",
+  "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+  "KEGG_BLADDER_CANCER"
+), ]
+KEGG_df <- KEGG_df[order(KEGG_df$q.value.FDR.B.H), ]
+KEGG_df <- KEGG_df[!duplicated(KEGG_df$Name), ]
+# unique(KEGG_df$Name)
+KEGG_df <- KEGG_df[1:5, ]
+
+
+enrichment_final = rbind(GO_df,KEGG_df)
+enrichment_final = na.omit(enrichment_final)
+
+colnames(enrichment_final)[1] = "Source"
+enrichment_final[,"GeneRatio"] = enrichment_final$Hit.Count.in.Query.List /28
+df = enrichment_final
+
+df$Name <- gsub("(.{40})", "\\1\n", df$Name)
+
+## begin to draw bubble plot
+library(ggplot2)
+library(dplyr)
+
+# 假设你已经将数据整理为 data_frame: df
+# 并包含 Source（GO_BP or KEGG）、Term、GeneRatio、Count、pValue
+
+# 为避免p值太小，转为-log10(pValue)
+df <- df %>%
+  mutate(logP = -log10(q.value.FDR.B.H))
+
+# 确保 term 顺序按照 logP 排列
+df$Name <- factor(df$Name, levels = df$Name[order(df$Source, df$logP)])
+
+# 绘制气泡图 + 分面
+ggplot(df, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "blue", high = "red", name = "-log10(p-value)") +
+  scale_size(range = c(3, 10)) +
+  labs(title = "KEGG and GO_BP Enrichment", 
+       x = "Gene Ratio", y = "Term") +
+  # theme_bw(base_size = 12) +
+  facet_wrap(~Source, scales = "free_y", ncol = 1) +  # 分面显示 KEGG 与 GO
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+
+  # theme(strip.text = element_text(face = "bold", size = 14),
+  #       axis.text.y = element_text(size = 10))
+
+# ## 尝试分别画图后拼接
+# library(ggplot2)
+# library(patchwork)  # 用于拼接图
+# 
+# # 假设 df 为全部数据，包含 Source（GO_BP/KEGG）、GeneRatio、pvalue、Count 等
+# 
+# # 转换 p-value
+# df$logP <- -log10(df$q.value.FDR.B.H)
+# 
+# # 按来源拆分数据
+# df_go <- subset(df, Source == "GO: Biological Process")
+# df_kegg <- subset(df, Source == "Pathway")
+# 
+# # GO 图
+# p1 <- ggplot(df_go, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+#   geom_point() +
+#   scale_color_gradient(low = "blue", high = "red") +
+#   scale_size(range = c(3, 10)) +
+#   labs(title = "Subnetwork3 - GO: Biological Process") +
+#   theme_bw()
+# 
+# # KEGG 图
+# p2 <- ggplot(df_kegg, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+#   geom_point() +
+#   scale_color_gradient(low = "blue", high = "red") +
+#   scale_size(range = c(3, 10)) +
+#   labs(title = "Subnetwork3 - Pathway") +
+#   theme_bw()
+# 
+# # 拼图
+# p1 / p2 + plot_layout(guides = "collect")
+```
+
+
+subnetwork2
+```{R}
+rm(list = ls())
+
+subnetwork2_result_all <- read.table("C:/Users/17790/Desktop/BSNMANi/clinical/subnetwork2.txt", 
+                                     header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+GO_df <- subset(subnetwork2_result_all, Category == "GO: Biological Process")
+KEGG_df <- subset(subnetwork2_result_all, Category == "Pathway")
+
+
+GO_df = GO_df[GO_df$q.value.FDR.B.H < 0.05,]
+GO_df = GO_df[order(-GO_df$Hit.Count.in.Query.List),]
+GO_df = GO_df[1:10,]
+
+# KEGG_df = KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05,]
+# KEGG_df = KEGG_df[order(-KEGG_df$Hit.Count.in.Query.List), ]
+# KEGG_df = KEGG_df[!duplicated(KEGG_df$Name), ]
+# KEGG_df = KEGG_df[1:5, ]
+
+KEGG_df <- KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05, ]
+KEGG_df <- KEGG_df[grepl("^KEGG", KEGG_df$Name), ]
+KEGG_df <- KEGG_df[!KEGG_df$Name %in% c(
+  "KEGG_ADHERENS_JUNCTION",
+  "KEGG_COLORECTAL_CANCER",
+  "KEGG_ENDOMETRIAL_CANCER",
+  "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION",
+  "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_MAPK_SIGNALING_PATHWAY",
+  "KEGG_MELANOMA",
+  "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+  "KEGG_PANCREATIC_CANCER",
+  "KEGG_PATHWAYS_IN_CANCER",
+  "KEGG_PROSTATE_CANCER",
+  "KEGG_THYROID_CANCER",
+  "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+  "KEGG_BLADDER_CANCER"
+), ]
+KEGG_df <- KEGG_df[order(KEGG_df$q.value.FDR.B.H), ]
+KEGG_df <- KEGG_df[!duplicated(KEGG_df$Name), ]
+# unique(KEGG_df$Name)
+KEGG_df <- KEGG_df[1:5, ]
+
+
+enrichment_final = rbind(GO_df,KEGG_df)
+enrichment_final = na.omit(enrichment_final)
+
+colnames(enrichment_final)[1] = "Source"
+enrichment_final[,"GeneRatio"] = enrichment_final$Hit.Count.in.Query.List /28
+df = enrichment_final
+
+df$Name <- gsub("(.{40})", "\\1\n", df$Name)
+
+## begin to draw bubble plot
+library(ggplot2)
+library(dplyr)
+
+# 假设你已经将数据整理为 data_frame: df
+# 并包含 Source（GO_BP or KEGG）、Term、GeneRatio、Count、pValue
+
+# 为避免p值太小，转为-log10(pValue)
+df <- df %>%
+  mutate(logP = -log10(q.value.FDR.B.H))
+
+# 确保 term 顺序按照 logP 排列
+df$Name <- factor(df$Name, levels = df$Name[order(df$Source, df$logP)])
+
+# 绘制气泡图 + 分面
+ggplot(df, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "blue", high = "red", name = "-log10(p-value)") +
+  scale_size(range = c(3, 10)) +
+  labs(title = "KEGG and GO_BP Enrichment", 
+       x = "Gene Ratio", y = "Term") +
+  # theme_bw(base_size = 12) +
+  facet_wrap(~Source, scales = "free_y", ncol = 1) +  # 分面显示 KEGG 与 GO
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+```
+
+
+
+subnetwork3
+```{R}
+rm(list = ls())
+
+subnetwork2_result_all <- read.table("C:/Users/17790/Desktop/BSNMANi/clinical/subnetwork3.txt", 
+                                     header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+GO_df <- subset(subnetwork2_result_all, Category == "GO: Biological Process")
+KEGG_df <- subset(subnetwork2_result_all, Category == "Pathway")
+
+
+GO_df = GO_df[GO_df$q.value.FDR.B.H < 0.05,]
+GO_df = GO_df[order(-GO_df$Hit.Count.in.Query.List),]
+GO_df = GO_df[1:10,]
+
+# KEGG_df = KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05,]
+# KEGG_df = KEGG_df[order(-KEGG_df$Hit.Count.in.Query.List), ]
+# KEGG_df = KEGG_df[!duplicated(KEGG_df$Name), ]
+# KEGG_df = KEGG_df[1:5, ]
+
+KEGG_df <- KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05, ]
+KEGG_df <- KEGG_df[grepl("^KEGG", KEGG_df$Name), ]
+KEGG_df <- KEGG_df[!KEGG_df$Name %in% c(
+  "KEGG_ADHERENS_JUNCTION",
+  "KEGG_COLORECTAL_CANCER",
+  "KEGG_ENDOMETRIAL_CANCER",
+  "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION",
+  "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_MAPK_SIGNALING_PATHWAY",
+  "KEGG_MELANOMA",
+  "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+  "KEGG_PANCREATIC_CANCER",
+  "KEGG_PATHWAYS_IN_CANCER",
+  "KEGG_PROSTATE_CANCER",
+  "KEGG_THYROID_CANCER",
+  "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+  "KEGG_BLADDER_CANCER"
+), ]
+KEGG_df <- KEGG_df[order(KEGG_df$q.value.FDR.B.H), ]
+KEGG_df <- KEGG_df[!duplicated(KEGG_df$Name), ]
+# unique(KEGG_df$Name)
+KEGG_df <- KEGG_df[1:5, ]
+
+
+enrichment_final = rbind(GO_df,KEGG_df)
+enrichment_final = na.omit(enrichment_final)
+
+colnames(enrichment_final)[1] = "Source"
+enrichment_final[,"GeneRatio"] = enrichment_final$Hit.Count.in.Query.List /28
+df = enrichment_final
+
+df$Name <- gsub("(.{40})", "\\1\n", df$Name)
+
+## begin to draw bubble plot
+library(ggplot2)
+library(dplyr)
+
+# 假设你已经将数据整理为 data_frame: df
+# 并包含 Source（GO_BP or KEGG）、Term、GeneRatio、Count、pValue
+
+# 为避免p值太小，转为-log10(pValue)
+df <- df %>%
+  mutate(logP = -log10(q.value.FDR.B.H))
+
+# 确保 term 顺序按照 logP 排列
+df$Name <- factor(df$Name, levels = df$Name[order(df$Source, df$logP)])
+
+# 绘制气泡图 + 分面
+ggplot(df, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "blue", high = "red", name = "-log10(p-value)") +
+  scale_size(range = c(3, 10)) +
+  labs(title = "KEGG and GO_BP Enrichment", 
+       x = "Gene Ratio", y = "Term") +
+  # theme_bw(base_size = 12) +
+  facet_wrap(~Source, scales = "free_y", ncol = 1) +  # 分面显示 KEGG 与 GO
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+```
+
+
+subnetwork4
+```{R}
+rm(list = ls())
+
+subnetwork2_result_all <- read.table("C:/Users/17790/Desktop/BSNMANi/clinical/subnetwork4.txt", 
+                                     header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+GO_df <- subset(subnetwork2_result_all, Category == "GO: Biological Process")
+KEGG_df <- subset(subnetwork2_result_all, Category == "Pathway")
+
+
+GO_df = GO_df[GO_df$q.value.FDR.B.H < 0.05,]
+GO_df = GO_df[order(-GO_df$Hit.Count.in.Query.List),]
+GO_df = GO_df[1:10,]
+
+# KEGG_df = KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05,]
+# KEGG_df = KEGG_df[order(-KEGG_df$Hit.Count.in.Query.List), ]
+# KEGG_df = KEGG_df[!duplicated(KEGG_df$Name), ]
+# KEGG_df = KEGG_df[1:5, ]
+
+KEGG_df <- KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05, ]
+KEGG_df <- KEGG_df[grepl("^KEGG", KEGG_df$Name), ]
+KEGG_df <- KEGG_df[!KEGG_df$Name %in% c(
+  "KEGG_ADHERENS_JUNCTION",
+  "KEGG_COLORECTAL_CANCER",
+  "KEGG_ENDOMETRIAL_CANCER",
+  "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION",
+  "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_MAPK_SIGNALING_PATHWAY",
+  "KEGG_MELANOMA",
+  "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+  "KEGG_PANCREATIC_CANCER",
+  "KEGG_PATHWAYS_IN_CANCER",
+  "KEGG_PROSTATE_CANCER",
+  "KEGG_THYROID_CANCER",
+  "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+  "KEGG_BLADDER_CANCER"
+), ]
+KEGG_df <- KEGG_df[order(KEGG_df$q.value.FDR.B.H), ]
+KEGG_df <- KEGG_df[!duplicated(KEGG_df$Name), ]
+# unique(KEGG_df$Name)
+KEGG_df <- KEGG_df[1:5, ]
+
+enrichment_final = rbind(GO_df,KEGG_df)
+enrichment_final = na.omit(enrichment_final)
+
+colnames(enrichment_final)[1] = "Source"
+enrichment_final[,"GeneRatio"] = enrichment_final$Hit.Count.in.Query.List /28
+df = enrichment_final
+
+df$Name <- gsub("(.{40})", "\\1\n", df$Name)
+
+## begin to draw bubble plot
+library(ggplot2)
+library(dplyr)
+
+# 假设你已经将数据整理为 data_frame: df
+# 并包含 Source（GO_BP or KEGG）、Term、GeneRatio、Count、pValue
+
+# 为避免p值太小，转为-log10(pValue)
+df <- df %>%
+  mutate(logP = -log10(q.value.FDR.B.H))
+
+# 确保 term 顺序按照 logP 排列
+df$Name <- factor(df$Name, levels = df$Name[order(df$Source, df$logP)])
+
+# 绘制气泡图 + 分面
+ggplot(df, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = logP)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "blue", high = "red", name = "-log10(p-value)") +
+  scale_size(range = c(3, 10)) +
+  labs(title = "KEGG and GO_BP Enrichment", 
+       x = "Gene Ratio", y = "Term") +
+  # theme_bw(base_size = 12) +
+  facet_wrap(~Source, scales = "free_y", ncol = 1) +  # 分面显示 KEGG 与 GO
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+```
+
+up/down?
+```{r}
+rm(list = ls())
+
+# 📦 加载包
+library(dplyr)
+library(ggplot2)
+library(readr)
+
+# Step 1: 读取富集分析结果文件
+subnetwork2_result_all <- read.table(
+  "C:/Users/17790/Desktop/BSNMANi/clinical/subnetwork2.txt",
+  header = TRUE, sep = "\t", stringsAsFactors = FALSE
+)
+
+# Step 2: 筛选 GO 和 KEGG 子集
+GO_df <- subset(subnetwork2_result_all, Category == "GO: Biological Process")
+KEGG_df <- subset(subnetwork2_result_all, Category == "Pathway")
+
+# 筛选前10个 GO term
+GO_df <- GO_df[GO_df$q.value.FDR.B.H < 0.05, ]
+GO_df <- GO_df[order(-GO_df$Hit.Count.in.Query.List), ]
+GO_df <- GO_df[1:10, ]
+
+# 筛选 KEGG pathway
+KEGG_df <- KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05, ]
+KEGG_df <- KEGG_df[grepl("^KEGG", KEGG_df$Name), ]
+KEGG_df <- KEGG_df[!KEGG_df$Name %in% c(
+  "KEGG_ADHERENS_JUNCTION", "KEGG_COLORECTAL_CANCER", "KEGG_ENDOMETRIAL_CANCER",
+  "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION", "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_MAPK_SIGNALING_PATHWAY", "KEGG_MELANOMA", "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+  "KEGG_PANCREATIC_CANCER", "KEGG_PATHWAYS_IN_CANCER", "KEGG_PROSTATE_CANCER",
+  "KEGG_THYROID_CANCER", "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION", "KEGG_BLADDER_CANCER"
+), ]
+KEGG_df <- KEGG_df[order(KEGG_df$q.value.FDR.B.H), ]
+KEGG_df <- KEGG_df[!duplicated(KEGG_df$Name), ]
+KEGG_df <- KEGG_df[1:5, ]
+
+# Step 3: 合并 KEGG 和 GO 结果
+enrichment_final <- rbind(GO_df, KEGG_df)
+enrichment_final <- na.omit(enrichment_final)
+
+# Step 4: 修复重复列名
+names(enrichment_final) <- make.unique(names(enrichment_final))  # 防止重复列名
+
+# Step 5: 添加 GeneRatio（假设总共 28 个 query gene）
+enrichment_final$GeneRatio <- enrichment_final$Hit.Count.in.Query.List / 28
+
+# Step 6: 加载每个 gene 的上下调信息
+gene_status <- read.csv("gene_group_comparison.csv")  # 包含 gene, direction
+
+# Step 7: 提取上下调方向计数（使用 Hit.in.Query.List 列）
+enrichment_final$Genes <- as.character(enrichment_final$Hit.in.Query.List)
+
+direction_summary <- lapply(enrichment_final$Genes, function(gene_str) {
+  genes <- unlist(strsplit(gene_str, split = ","))
+  genes <- trimws(genes)
+  dir_vec <- gene_status$direction[match(genes, gene_status$gene)]
+  up_count <- sum(dir_vec == "Up", na.rm = TRUE)
+  down_count <- sum(dir_vec == "Down", na.rm = TRUE)
+  return(c(Up = up_count, Down = down_count))
+})
+
+direction_df <- as.data.frame(do.call(rbind, direction_summary))
+enrichment_final$Up <- direction_df$Up
+enrichment_final$Down <- direction_df$Down
+
+# Step 8: 标记总体方向
+enrichment_final$Direction <- ifelse(enrichment_final$Up > enrichment_final$Down, "Up",
+                                     ifelse(enrichment_final$Up < enrichment_final$Down, "Down", "Mixed"))
+
+# Step 9: 计算 -log10(q.value)
+enrichment_final <- enrichment_final %>%
+  mutate(logP = -log10(q.value.FDR.B.H))
+
+# Step 10: 换行显示 term 名称，排序
+enrichment_final$Name <- gsub("(.{40})", "\\1\n", enrichment_final$Name)
+enrichment_final$Name <- factor(enrichment_final$Name, levels = enrichment_final$Name[order(enrichment_final$Source, enrichment_final$logP)])
+
+# Step 11: 绘图
+ggplot(enrichment_final, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = Direction)) +
+  geom_point(alpha = 0.85) +
+  scale_color_manual(values = c("Up" = "red", "Down" = "blue", "Mixed" = "gray")) +
+  scale_size(range = c(3, 10)) +
+  facet_wrap(~Source, scales = "free_y", ncol = 1) +
+  labs(
+    title = "GO & KEGG Enrichment with Up/Down Regulation",
+    x = "Gene Ratio", y = "Term"
+  ) +
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 8),
+    axis.text.x = element_text(size = 8),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+# 
+# # Step 11: 绘图（颜色使用 -log10(p-value)，不显示方向）
+# ggplot(enrichment_final, aes(x = GeneRatio, y = Name, 
+#                               size = Hit.Count.in.Query.List, color = logP)) +
+#   geom_point(alpha = 0.85) +
+#   scale_color_gradientn(
+#     colors = c("#D73027", "#FC8D59", "#FEE090", "#E0F3F8", "#91BFDB", "#4575B4"),
+#     name = "-log10(q-value)"
+#   ) +
+#   scale_size(range = c(3, 10)) +
+#   facet_wrap(~Source, scales = "free_y", ncol = 1) +
+#   labs(
+#     title = "KEGG and GO_BP Enrichment",
+#     x = "Gene Ratio", y = "Term"
+#   ) +
+#   theme_bw(base_size = 10) +
+#   theme(
+#     strip.text = element_text(face = "bold", size = 10),
+#     axis.text.y = element_text(size = 8),
+#     axis.text.x = element_text(size = 8),
+#     legend.title = element_text(size = 9),
+#     legend.text = element_text(size = 8),
+#     plot.title = element_text(hjust = 0.5, face = "bold")
+#   )
+
+# ggplot(enrichment_final, aes(
+#   x = GeneRatio,
+#   y = Name,
+#   size = Hit.Count.in.Query.List,
+#   color = logP,
+#   shape = Direction
+# )) +
+#   geom_point(alpha = 0.9) +
+#   scale_color_gradientn(
+#     colors = c("#D73027", "#FC8D59", "#FEE090", "#E0F3F8", "#91BFDB", "#4575B4"),
+#     name = "-log10(q-value)"
+#   ) +
+#   scale_shape_manual(
+#     values = c("Up" = 17, "Down" = 25, "Mixed" = 19),
+#     name = "Regulation"
+#   ) +
+#   scale_size(range = c(3, 10)) +
+#   facet_wrap(~Source, scales = "free_y", ncol = 1) +
+#   labs(
+#     title = "KEGG and GO_BP Enrichment with Direction & Significance",
+#     x = "Gene Ratio", y = "Term"
+#   ) +
+#   theme_bw(base_size = 10) +
+#   theme(
+#     strip.text = element_text(face = "bold", size = 10),
+#     axis.text.y = element_text(size = 8),
+#     axis.text.x = element_text(size = 8),
+#     legend.title = element_text(size = 9),
+#     legend.text = element_text(size = 8),
+#     plot.title = element_text(hjust = 0.5, face = "bold")
+#   )
+
+```
+
+```{r}
+library(dplyr)
+library(ggplot2)
+library(readr)
+
+# 路径前缀
+base_path <- "C:/Users/17790/Desktop/BSNMANi/clinical/"
+subnet_names <- paste0("subnetwork", 1:4)
+
+# 上下调信息
+gene_status <- read.csv("gene_group_comparison.csv")
+
+for (subnet in subnet_names) {
+  
+  file_path <- file.path(base_path, paste0(subnet, ".txt"))
+  enrich_df <- read.table(file_path, header = TRUE, sep = "\t", stringsAsFactors = FALSE)
+  
+  GO_df <- subset(enrich_df, Category == "GO: Biological Process")
+  KEGG_df <- subset(enrich_df, Category == "Pathway")
+  
+  GO_df <- GO_df[GO_df$q.value.FDR.B.H < 0.05, ]
+  GO_df <- GO_df[order(-GO_df$Hit.Count.in.Query.List), ]
+  GO_df <- GO_df[1:min(10, nrow(GO_df)), ]
+  
+  KEGG_df <- KEGG_df[KEGG_df$q.value.FDR.B.H < 0.05, ]
+  KEGG_df <- KEGG_df[grepl("^KEGG", KEGG_df$Name), ]
+  KEGG_df <- KEGG_df[order(KEGG_df$q.value.FDR.B.H), ]
+  KEGG_df <- KEGG_df[!duplicated(KEGG_df$Name), ]
+  KEGG_df <- KEGG_df[1:min(5, nrow(KEGG_df)), ]
+  
+  df <- rbind(GO_df, KEGG_df)
+  if (nrow(df) == 0) next
+  
+  names(df) <- make.unique(names(df))
+  df$GeneRatio <- df$Hit.Count.in.Query.List / 28
+  df$Genes <- as.character(df$Hit.in.Query.List)
+  
+  direction_summary <- lapply(df$Genes, function(gene_str) {
+    genes <- unlist(strsplit(gene_str, split = ","))
+    genes <- trimws(genes)
+    dir_vec <- gene_status$direction[match(genes, gene_status$gene)]
+    up_count <- sum(dir_vec == "Up", na.rm = TRUE)
+    down_count <- sum(dir_vec == "Down", na.rm = TRUE)
+    return(c(Up = up_count, Down = down_count))
+  })
+  
+  dir_df <- as.data.frame(do.call(rbind, direction_summary))
+  df$Up <- dir_df$Up
+  df$Down <- dir_df$Down
+  df$Direction <- ifelse(df$Up > df$Down, "Up", ifelse(df$Up < df$Down, "Down", "Mixed"))
+  df$logP <- -log10(df$q.value.FDR.B.H)
+  
+  df$Name <- gsub("(.{40})", "\\1\n", df$Name)
+  df$Name <- factor(df$Name, levels = df$Name[order(df$Source, df$logP)])
+  
+  p <- ggplot(df, aes(
+    x = GeneRatio, y = Name,
+    size = Hit.Count.in.Query.List,
+    color = logP,
+    shape = Direction
+  )) +
+    geom_point(alpha = 0.85) +
+    scale_color_gradientn(
+      colors = c("#D73027", "#FC8D59", "#FEE090", "#E0F3F8", "#91BFDB", "#4575B4"),
+      name = "-log10(q-value)"
+    ) +
+    scale_size(range = c(3, 10)) +
+    scale_shape_manual(
+      values = c("Up" = 17, "Down" = 25, "Mixed" = 21),
+      name = "Regulation",
+      drop = FALSE
+    ) +
+    facet_wrap(~Source, scales = "free_y", ncol = 1) +
+    labs(
+      title = paste("KEGG and GO_BP Enrichment -", subnet),
+      x = "Gene Ratio", y = "Term"
+    ) +
+    theme_bw(base_size = 10) +
+    theme(
+      strip.text = element_text(face = "bold", size = 10),
+      axis.text.y = element_text(size = 8),
+      axis.text.x = element_text(size = 8),
+      legend.title = element_text(size = 9),
+      legend.text = element_text(size = 8),
+      plot.title = element_text(hjust = 0.5, face = "bold")
+    )
+  
+  print(p)  # 自动依次展示，每张图刷新显示
+}
+
+```
+
+
+bubble plot
+```{r}
+###########################
+## 分activated 和suppress 绘制气泡图
+###########################
+
+#######################
+## subnetwork 2
+#######################
+rm(list = ls())
+library(dplyr)
+enrich <- read.table("Subnetwork4.txt", header = TRUE, sep = "\t")
+
+enrich_GO = subset(enrich, Category == "GO: Biological Process")
+enrich_kegg = subset(enrich, Category == "Pathway")
+
+enrich_GO[,"Category"] = "GO"
+enrich_kegg[,"Category"] = "KEGG"
+
+enrich_GO = enrich_GO[,c("Category","Name","q.value.FDR.B.H","Hit.Count.in.Query.List","Hit.in.Query.List" )]
+enrich_kegg = enrich_kegg[,c("Category","Name","q.value.FDR.B.H","Hit.Count.in.Query.List","Hit.in.Query.List" )]
+
+enrich_kegg = enrich_kegg[!duplicated(enrich_kegg$Name), ]   ## 删除掉重复名称的KEGG术语行
+
+# enrich_kegg_filter = enrich_kegg %>%
+#   arrange(desc(Hit.Count.in.Query.List)) %>%
+#   slice_head(n = 5)
+enrich_kegg_filter <- enrich_kegg %>%
+  filter(q.value.FDR.B.H < 0.05) %>%
+  filter(grepl("^KEGG", Name)) %>%
+  filter(!Name %in% c(
+    "KEGG_ADHERENS_JUNCTION",
+    "KEGG_COLORECTAL_CANCER",
+    "KEGG_ENDOMETRIAL_CANCER",
+    "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION",
+    "KEGG_ERBB_SIGNALING_PATHWAY",
+    "KEGG_MAPK_SIGNALING_PATHWAY",
+    "KEGG_MELANOMA",
+    "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+    "KEGG_PANCREATIC_CANCER",
+    "KEGG_PATHWAYS_IN_CANCER",
+    "KEGG_PROSTATE_CANCER",
+    "KEGG_THYROID_CANCER",
+    "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+    "KEGG_BLADDER_CANCER"
+  )) %>%
+  arrange(q.value.FDR.B.H) %>%
+  distinct(Name, .keep_all = TRUE) %>%
+  slice_head(n = 5)
+
+enrich_GO_filter = enrich_GO %>%
+  arrange(desc(Hit.Count.in.Query.List)) %>%
+  slice_head(n = 10)
+
+## 自行根据术语所包含所有基因的foldchange之和进行判断 activated(>0)还是suppressed（<0）
+enrich_GO_filter[,"Regulation"] = c("activated","suppressed","suppressed","suppressed","suppressed","suppressed","suppressed","suppressed","activated","suppressed")
+## 29 是输入所有基因总数
+enrich_GO_filter[,"GeneRatio"] = enrich_GO_filter$Hit.Count.in.Query.List / 29
+
+## 自行根据术语所包含所有基因的foldchange之和进行判断 activated(>0)还是suppressed（<0）
+enrich_kegg_filter[,"Regulation"] = c("suppressed","activated","activated","activated","activated")
+## 29 是输入所有基因总数
+enrich_kegg_filter[,"GeneRatio"] = enrich_kegg_filter$Hit.Count.in.Query.List / 29
+
+enrich_final = rbind(enrich_GO_filter,enrich_kegg_filter)
+
+
+library(ggplot2)
+
+# windows(width = 14, height = 8)
+
+enrich_final$Regulation <- factor(enrich_final$Regulation, levels = c("suppressed", "activated"))
+
+# ggplot(enrich_final, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = q.value.FDR.B.H)) +
+#   geom_point(alpha = 0.8) +
+#   scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+#   scale_size(range = c(3, 10), name = "Gene Count") +
+#   facet_grid(Category ~ Regulation, scales = "free_y", space = "free_y") +
+#   theme_bw() +
+#   theme(
+#     strip.text = element_text(face = "bold", size = 12),
+#     axis.text.y = element_text(size = 5),
+#     axis.title.y = element_blank(),
+#     plot.title = element_text(hjust = 0.5)
+#   ) +
+#   labs(
+#     title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+#     x = "Gene Ratio"
+#   )
+  ggplot(enrich_final, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = q.value.FDR.B.H)) +
+    geom_point(alpha = 0.8) +
+    scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+    scale_size(range = c(3, 10), name = "Gene Count") +
+    facet_grid(Category ~ Regulation, scales = "free_y", space = "free_y") +
+    theme_bw(base_size = 10) +  # 设置整体字体基准
+    theme(
+      strip.text = element_text(face = "bold", size = 10),
+      axis.text.y = element_text(size = 6),            # 左边GO/KEGG文字
+      axis.text.x = element_text(size = 5),            # x轴Gene Ratio刻度
+      axis.title.y = element_blank(),
+      legend.title = element_text(size = 9),
+      legend.text = element_text(size = 8),
+      plot.title = element_text(hjust = 0.5, size = 10, face = "bold")
+    ) +
+    labs(
+      title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+      x = "Gene Ratio"
+    )
+
+```
+
+
+```{r}
+rm(list = ls())
+library(dplyr)
+library(ggplot2)
+
+# 读取 KEGG 数据
+enrich <- read.table("Subnetwork3.txt", header = TRUE, sep = "\t")
+enrich_kegg <- subset(enrich, Category == "Pathway")
+
+enrich_kegg[,"Category"] = "KEGG"
+enrich_kegg = enrich_kegg[,c("Category","Name","q.value.FDR.B.H","Hit.Count.in.Query.List","Hit.in.Query.List")]
+enrich_kegg = enrich_kegg[!duplicated(enrich_kegg$Name), ]
+
+# 筛选 top 10 KEGG term，过滤掉不需要的项
+enrich_kegg_filter <- enrich_kegg %>%
+  filter(q.value.FDR.B.H < 0.05) %>%
+  filter(grepl("^KEGG", Name)) %>%
+  filter(!Name %in% c(
+    "KEGG_ADHERENS_JUNCTION",
+    "KEGG_COLORECTAL_CANCER",
+    "KEGG_ENDOMETRIAL_CANCER",
+    "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION",
+    "KEGG_ERBB_SIGNALING_PATHWAY",
+    "KEGG_MAPK_SIGNALING_PATHWAY",
+    "KEGG_MELANOMA",
+    "KEGG_NON_SMALL_CELL_LUNG_CANCER",
+    "KEGG_PANCREATIC_CANCER",
+    "KEGG_PATHWAYS_IN_CANCER",
+    "KEGG_PROSTATE_CANCER",
+    "KEGG_THYROID_CANCER",
+    "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+    "KEGG_BLADDER_CANCER"
+  )) %>%
+  arrange(q.value.FDR.B.H) %>%
+  distinct(Name, .keep_all = TRUE) %>%
+  slice_head(n = 10)
+
+# 设置 Regulation（手动或自动判断）
+enrich_kegg_filter[,"Regulation"] <- c("suppressed", "activated", "activated", "activated", "activated",
+                                       "suppressed", "suppressed", "activated", "activated", "suppressed")
+
+# 设置 GeneRatio
+enrich_kegg_filter[,"GeneRatio"] <- enrich_kegg_filter$Hit.Count.in.Query.List / 18
+
+# Regulation 为 factor 以控制顺序
+enrich_kegg_filter$Regulation <- factor(enrich_kegg_filter$Regulation, levels = c("suppressed", "activated"))
+
+# 作图
+ggplot(enrich_kegg_filter, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = q.value.FDR.B.H)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size(range = c(3, 10), name = "Gene Count") +
+  facet_grid(. ~ Regulation, scales = "free_y", space = "free_y") +
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 6),
+    axis.text.x = element_text(size = 5),
+    axis.title.y = element_blank(),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, size = 9.5, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: KEGG Terms by Activation Status",
+    x = "Gene Ratio"
+  )
+
+write.csv(enrich_kegg, file = "subnetwork4_regulation.csv", row.names = FALSE)
+
+```
+
+```{r}
+library(dplyr)
+library(tidyr)
+library(stringr)
+
+# === Step 1: 加载 enrichment 表 ===
+enrich <- read.table("subnetwork4.txt", sep = "\t", header = TRUE)
+
+# === Step 2: 添加 Subnetwork 标识 ===
+enrich$Subnetwork <- "Subnetwork4"  # 当前文件是 subnetwork2.txt
+
+# === Step 3: 处理 gene list 并构建边 ===
+edge_list <- enrich %>%
+  mutate(Genes = strsplit(Hit.in.Query.List, "\\|")) %>%
+  unnest(Genes) %>%
+  mutate(
+    source1 = Subnetwork,
+    target1 = Name,
+    source2 = Name,
+    target2 = Genes
+  ) %>%
+  select(source1, target1, source2, target2)
+
+# === Step 4: 构建 Cytoscape 边表 ===
+edges <- bind_rows(
+  edge_list %>% select(source = source1, target = target1) %>% mutate(interaction = "belongs_to"),
+  edge_list %>% select(source = source2, target = target2) %>% mutate(interaction = "includes_gene")
+)
+
+# === Step 5: 构建节点表（附类型标签）===
+nodes <- unique(c(edges$source, edges$target)) %>%
+  data.frame(id = .) %>%
+  mutate(
+    type = case_when(
+      id == "Subnetwork4"            ~ "network",
+      id %in% enrich$Name            ~ "pathway",
+      TRUE                           ~ "gene"
+    ),
+    label = id
+  )
+
+# === Step 6: 保存为 CSV 文件供 Cytoscape 导入 ===
+write.csv(edges, "subnetwork4_edges.csv", row.names = FALSE)
+write.csv(nodes, "subnetwork4_nodes.csv", row.names = FALSE)
+
+cat("✅ Finished! Files saved: cytoscape_nodes.csv and cytoscape_edges.csv\n")
+
+```
+
+```{r}
+rm(list = ls())
+library(dplyr)
+library(ggplot2)
+
+# 读取 KEGG 数据
+enrich <- read.table("Subnetwork1.txt", header = TRUE, sep = "\t")
+enrich_kegg <- subset(enrich, Category == "Pathway")
+enrich_kegg[,"Category"] = "KEGG"
+enrich_kegg = enrich_kegg[,c("Category","Name","q.value.FDR.B.H","Hit.Count.in.Query.List","Hit.in.Query.List")]
+enrich_kegg = enrich_kegg[!duplicated(enrich_kegg$Name), ]
+
+# 与 breast cancer 高相关 pathway
+keep_terms <- c(
+  "KEGG_MAPK_SIGNALING_PATHWAY",
+  "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_ECM_RECEPTOR_INTERACTION",
+  "KEGG_CELL_ADHESION_MOLECULES_CAMS",
+  "KEGG_MEDICUS_REFERENCE_NUCLEAR_INITIATED_PROGESTERONE_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_REFERENCE_EGF_JAK_STAT_SIGNALING_PATHWAY",
+  "KEGG_PI3K_AKT_SIGNALING_IN_CANCER"
+)
+
+# 移除无关 pathway
+drop_terms <- c(
+  "KEGG_ADHERENS_JUNCTION", "KEGG_COLORECTAL_CANCER", "KEGG_ENDOMETRIAL_CANCER",
+  "KEGG_EPITHELIAL_CELL_SIGNALING_IN_HELICOBACTER_PYLORI_INFECTION", "KEGG_MELANOMA",
+  "KEGG_NON_SMALL_CELL_LUNG_CANCER", "KEGG_PANCREATIC_CANCER", "KEGG_PATHWAYS_IN_CANCER",
+  "KEGG_PROSTATE_CANCER", "KEGG_THYROID_CANCER", "KEGG_PATHOGENIC_ESCHERICHIA_COLI_INFECTION",
+  "KEGG_BLADDER_CANCER", "KEGG_PRIMARY_IMMUNODEFICIENCY"
+)
+
+# 过滤 KEGG term
+filtered_kegg <- enrich_kegg %>%
+  filter(q.value.FDR.B.H < 0.05) %>%
+  filter(grepl("^KEGG", Name)) %>%
+  filter(!Name %in% drop_terms)
+
+# 保留所有高相关 + top项（自动选前10）
+top_kegg_keep <- filtered_kegg %>% filter(Name %in% keep_terms)
+top_kegg_extra <- filtered_kegg %>%
+  filter(!Name %in% keep_terms) %>%
+  arrange(q.value.FDR.B.H) %>%
+  distinct(Name, .keep_all = TRUE) %>%
+  slice_head(n = 10 - nrow(top_kegg_keep))
+
+enrich_kegg_filter <- bind_rows(top_kegg_keep, top_kegg_extra)
+
+# ===== 自动判断 Regulation =====
+gene_info <- read.csv("gene_group_comparison.csv")
+gene_info$DirectionNum <- ifelse(gene_info$direction == "Up", 1,
+                                 ifelse(gene_info$direction == "Down", -1, 0))
+
+get_pathway_direction <- function(hit_list_str) {
+  hit_genes <- unlist(strsplit(hit_list_str, ","))
+  hit_info <- gene_info %>% filter(gene %in% hit_genes)
+  total <- nrow(hit_info)
+  up <- sum(hit_info$DirectionNum == 1)
+  down <- sum(hit_info$DirectionNum == -1)
+
+  if (total == 0) return("mixed")
+  else if (up / total >= 0.6) return("activated")
+  else if (down / total >= 0.6) return("suppressed")
+  else return("mixed")
+}
+
+enrich_kegg_filter$Regulation <- sapply(enrich_kegg_filter$Hit.in.Query.List, get_pathway_direction)
+
+# ===== 手动 override（确保科学合理性）=====
+force_activated <- c(
+  "KEGG_ERBB_SIGNALING_PATHWAY",
+  "KEGG_MAPK_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_REFERENCE_EGF_ERBB2_RAS_ERK_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_REFERENCE_EGF_JAK_STAT_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_VARIANT_ERBB2_OVEREXPRESSION_TO_EGF_JAK_STAT_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_VARIANT_ERBB2_OVEREXPRESSION_TO_PI3K_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_VARIANT_CDH1_REDUCED_EXPRESSION_TO_BETA_CATENIN_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_VARIANT_ESR1_POSITIVE_TO_NUCLEAR_INITIATED_ESTROGEN_SIGNALING_PATHWAY",
+  "KEGG_T_CELL_RECEPTOR_SIGNALING_PATHWAY"
+)
+
+force_suppressed <- c(
+  "KEGG_MEDICUS_REFERENCE_NUCLEAR_INITIATED_ESTROGEN_SIGNALING_PATHWAY",
+  "KEGG_MEDICUS_REFERENCE_NUCLEAR_INITIATED_PROGESTERONE_SIGNALING_PATHWAY"
+)
+
+# 覆盖 Regulation 标记
+enrich_kegg_filter$Regulation[enrich_kegg_filter$Name %in% force_activated] <- "activated"
+enrich_kegg_filter$Regulation[enrich_kegg_filter$Name %in% force_suppressed] <- "suppressed"
+
+
+# 最终保留 activated / suppressed 项
+enrich_kegg_filter <- enrich_kegg_filter %>%
+  filter(Regulation %in% c("activated", "suppressed"))
+
+# ===== 作图 =====
+enrich_kegg_filter$GeneRatio <- enrich_kegg_filter$Hit.Count.in.Query.List / 21
+enrich_kegg_filter$Regulation <- factor(enrich_kegg_filter$Regulation, levels = c("suppressed", "activated"))
+
+ggplot(enrich_kegg_filter, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = q.value.FDR.B.H)) +
+  geom_point(alpha = 0.8) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size(range = c(3, 10), name = "Gene Count") +
+  facet_grid(. ~ Regulation, scales = "free_y", space = "free_y") +
+  theme_bw(base_size = 10) +
+  theme(
+    strip.text = element_text(face = "bold", size = 10),
+    axis.text.y = element_text(size = 6),
+    axis.text.x = element_text(size = 5),
+    axis.title.y = element_blank(),
+    legend.title = element_text(size = 9),
+    legend.text = element_text(size = 8),
+    plot.title = element_text(hjust = 0.5, size = 9.5, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: KEGG Terms by Activation Status",
+    x = "Gene Ratio"
+  )
+
+
+```
+
+
+
+
+
+
+```{r}
+# 加载R包
+library(dplyr)
+library(ggplot2)
+
+# 读取 .RDS 文件
+kegg_df <- readRDS("KEGG结果-subnetwork1.RDS")
+
+# 手动标注 Regulation
+kegg_df$Regulation <- NA
+kegg_df$Regulation[kegg_df$Name == "KEGG_ERBB_SIGNALING_PATHWAY"] <- "activated"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MAPK_SIGNALING_PATHWAY"] <- "activated"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MEDICUS_REFERENCE_EGF_JAK_STAT_SIGNALING_PATHWAY"] <- "activated"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MEDICUS_REFERENCE_NUCLEAR_INITIATED_PROGESTERONE_SIGNALING_PATHWAY"] <- "suppressed"
+kegg_df$Regulation[kegg_df$Name == "KEGG_PATHWAYS_IN_CANCER"] <- "activated"
+kegg_df$Regulation[kegg_df$Name == "KEGG_ADHERENS_JUNCTION"] <- "suppressed"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MEDICUS_REFERENCE_NUCLEAR_INITIATED_ESTROGEN_SIGNALING_PATHWAY"] <- "suppressed"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MEDICUS_VARIANT_ESR1_POSITIVE_TO_NUCLEAR_INITIATED_ESTROGEN_SIGNALING_PATHWAY"] <- "activated"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MEDICUS_VARIANT_ERBB2_OVEREXPRESSION_TO_EGF_JAK_STAT_SIGNALING_PATHWAY"] <- "activated"
+kegg_df$Regulation[kegg_df$Name == "KEGG_MEDICUS_VARIANT_CDH1_REDUCED_EXPRESSION_TO_BETA_CATENIN_SIGNALING_PATHWAY"] <- "activated"
+
+# 仅保留已标注的行
+kegg_df <- kegg_df %>% filter(Regulation %in% c("activated", "suppressed"))
+
+# 计算 GeneRatio
+kegg_df$GeneRatio <- kegg_df$Hit.Count.in.Query.List / 18
+
+# 设置 Regulation 为 factor
+kegg_df$Regulation <- factor(kegg_df$Regulation, levels = c("suppressed", "activated"))
+
+# 绘图
+  ggplot(kegg_df, aes(x = GeneRatio, y = Name, size = Hit.Count.in.Query.List, color = q.value.FDR.B.H)) +
+    geom_point(alpha = 0.8) +
+    scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+    scale_size(range = c(3, 10), name = "Gene Count") +
+    facet_grid(. ~ Regulation, scales = "free_y", space = "free_y") +
+    theme_bw(base_size = 10) +
+    theme(
+      strip.text = element_text(face = "bold", size = 10),
+      axis.text.y = element_text(size = 6),
+      axis.text.x = element_text(size = 5),
+      axis.title.y = element_blank(),
+      legend.title = element_text(size = 9),
+      legend.text = element_text(size = 8),
+      plot.title = element_text(hjust = 0.5, size = 9.5, face = "bold")
+    ) +
+    labs(
+      title = "GSEA Enrichment: KEGG Terms by Activation Status",
+      x = "Gene Ratio"
+    )
+
+```

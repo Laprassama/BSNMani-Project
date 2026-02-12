@@ -1,0 +1,74 @@
+```{r}
+# 加载必要包
+library(Matrix)
+
+# 读取数据
+exprs <- readRDS("C:/Users/17790/Desktop/BSNMANi/data/raw_exprs_merFISH.RDS")         # 假设是稀疏矩阵或矩阵 (genes x spots)
+coords <- readRDS("C:/Users/17790/Desktop/BSNMANi/data/spatial_locs_merFISH.RDS")     # 假设是 data.frame / matrix with x, y
+
+# 查看维度以确认方向是否为 genes x spots
+dim(exprs)  # 应该是 G x N
+head(coords)
+```
+
+```{r}
+library(Matrix)
+
+# 初始化空列表
+all_exprs <- list()
+all_coords <- list()
+all_barcodes <- list()
+
+# 遍历每个样本
+for (i in 1:length(exprs)) {
+  expr_i <- exprs[[i]]         # 稀疏表达矩阵 (140 genes × N spots)
+  coord_i <- coords[[i]]       # 空间坐标 (N rows × 2 columns)
+
+  # 构建唯一 barcode（防止合并时混淆）
+  barcodes <- paste0("sample", i, "_", seq_len(ncol(expr_i)))
+  colnames(expr_i) <- barcodes
+  rownames(coord_i) <- barcodes
+
+  all_exprs[[i]] <- expr_i
+  all_coords[[i]] <- coord_i
+  all_barcodes[[i]] <- barcodes
+}
+
+# 合并表达矩阵（按列拼接）
+exprs_merged <- do.call(cbind, all_exprs)
+
+# 合并空间坐标
+coords_merged <- do.call(rbind, all_coords)
+
+# 导出为中间文件
+writeMM(t(exprs_merged), "exprs.mtx")  # 转置为 N × G
+write.csv(coords_merged, "spatial_coords.csv", row.names = FALSE)
+write.csv(rownames(exprs_merged), "gene_names.csv", row.names = FALSE)
+```
+
+```{r}
+head(readLines("exprs.mtx"))
+```
+
+```{r}
+library(Matrix)
+
+# 读取数据
+exprs <- readRDS("C:/Users/17790/Desktop/BSNMANi/data/raw_exprs_merFISH.RDS")
+coords <- readRDS("C:/Users/17790/Desktop/BSNMANi/data/spatial_locs_merFISH.RDS")
+
+# 选择第一个样本
+expr_i <- exprs[[1]]         # 稀疏表达矩阵 (genes x spots)
+coord_i <- coords[[1]]       # 空间坐标 (spots x 2)
+
+# 构建唯一 barcodes
+barcodes <- paste0("sample1_", seq_len(ncol(expr_i)))
+colnames(expr_i) <- barcodes
+rownames(coord_i) <- barcodes
+
+# 导出文件（用于 Python 构建 .h5ad）
+writeMM(t(expr_i), "exprs_sample1.mtx")  # 转置为 N × G
+write.csv(coord_i, "spatial_coords_sample1.csv", row.names = FALSE)
+write.csv(rownames(expr_i), "gene_names_sample1.csv", row.names = FALSE)
+
+```

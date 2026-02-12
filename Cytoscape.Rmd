@@ -1,0 +1,34 @@
+metal-gene, selecting 29 genes
+```{r}
+library(readxl)
+library(dplyr)
+
+# 1. 读取 logFC.xlsx
+logFC_path <- "C:/Users/17790/Desktop/BSNMANi/cytoscape/logFC_normalized.xlsx"
+logFC_df <- read_excel(logFC_path)
+
+# 2. 读取 protein-metal-gene 映射文件
+map_path <- "C:/Users/17790/Desktop/BSNMANi/clinical/ProteinMarker_GeneMapping_final.csv"
+map_df <- read.csv(map_path, stringsAsFactors = FALSE)
+
+# 3. 筛选 logFC 中 RowName 存在于 map_df$Metal 的行
+filtered_df <- logFC_df %>%
+  filter(RowName %in% map_df$Metal)
+
+# 4. 创建 metal -> gene 名的映射向量
+metal_to_gene <- setNames(map_df$Gene.Symbol, map_df$Metal)
+
+# 5. 设置行名为 gene symbol
+rownames(filtered_df) <- metal_to_gene[filtered_df$RowName]
+
+# 6. 可选：查看结果
+head(filtered_df)
+
+# 保存为 CSV 文件，保留列名和行名（即 gene symbol）
+write.csv(filtered_df, "C:/Users/17790/Desktop/BSNMANi/cytoscape/logFC_normalized_by_gene.csv", row.names = TRUE)
+
+
+
+```
+
+

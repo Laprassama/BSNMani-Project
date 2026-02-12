@@ -1,0 +1,1156 @@
+k=1
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline 
+####
+
+## input genes name vector          ****
+
+# k = 1
+genes_up <- c("MS4A1", "H3F3A", "KRT18", "GATA3", "ERBB2", "ESR1",
+              "PGR", "EZH2", "KRT19", "KRT8", "TWIST1")
+genes_down <- c("PTPRC", "SNAI2", "CD3E", "EGFR", "VWF", "MKI67",
+                "CA9", "CDH1", "KRT5", "CD44", "FN1", "KRT7")
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选择 5 个（不用改）
+kegg_up_keep <- c(
+  "Estrogen signaling pathway",
+  "Breast cancer",
+  "ErbB signaling pathway",
+  "Pathways in cancer",
+  "Proteoglycans in cancer"
+)
+
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+# Down-regulated KEGG 选择 5 个（去掉 Primary immunodeficiency，补 PI3K-Akt signaling pathway）
+kegg_down_keep <- c(
+  "Adherens junction",
+  "ECM-receptor interaction",
+  "Focal adhesion",
+  # "Proteoglycans in cancer",
+  "PI3K-Akt signaling pathway"  # ✅ 新增替代项
+)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork1.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork1_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+
+```
+
+
+k=2
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline
+####
+
+## input genes name vector          ****
+
+# k = 2
+genes_up <- c("MS4A1", "H3F3A", "KRT18", "GATA3", "ERBB2", "ESR1", "PGR")
+genes_down <- c("PTPRC", "SNAI2", "CD3E", "EGFR", "VWF",
+                   "MKI67", "CA9", "CDH1", "KRT5")
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+# # === 打印过滤后的 Term 名称，方便手动挑选 ===
+# cat("\n✅ GO Up filtered terms:\n", paste(enrich_go_up_filter$Term, collapse = ", "), "\n")
+# cat("\n✅ GO Down filtered terms:\n", paste(enrich_go_down_filter$Term, collapse = ", "), "\n")
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选择 5 个（去掉 Chemical carcinogenesis，补 ErbB signaling pathway）
+kegg_up_keep <- c(
+  "Relaxin signaling pathway",
+  "MicroRNAs in cancer"
+)
+
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+
+kegg_down_keep <- c(
+  "Breast cancer",
+  "Estrogen signaling pathway",
+  "PI3K-Akt signaling pathway",
+  "Pathways in cancer",
+  "ErbB signaling pathway"
+)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork2.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork2_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+
+```
+
+
+
+k=3
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline 
+####
+
+## input genes name vector          ****
+
+# k = 3
+genes_up <- c("MS4A1", "EZH2", "CD68", "ACTA2")
+genes_down <- c("PTPRC", "SNAI2", "CD3E", "EGFR", "VWF",
+                   "CD44", "FN1", "VIM")
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+# # === 打印过滤后的 Term 名称，方便手动挑选 ===
+# cat("\n✅ GO Up filtered terms:\n", paste(enrich_go_up_filter$Term, collapse = ", "), "\n")
+# cat("\n✅ GO Down filtered terms:\n", paste(enrich_go_down_filter$Term, collapse = ", "), "\n")
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选定 3 个
+kegg_up_keep <- c(
+  "Lysine degradation",
+  "Hematopoietic cell lineage",
+  "MicroRNAs in cancer"
+)
+
+# Down-regulated KEGG 选定 7 个（去掉 Endometrial cancer，补足 7 个）
+kegg_down_keep <- c(
+  "ECM-receptor interaction",
+  "Focal adhesion",
+  "Proteoglycans in cancer",
+  "PI3K-Akt signaling pathway",
+  "Pathways in cancer",
+  "ErbB signaling pathway"
+  # "Colorectal cancer"   # ✅ 新补一个相关的
+)
+
+# 过滤保留的 term
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork3.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork3_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+```
+
+
+
+k=5
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline 
+####
+
+## input genes name vector          ****
+
+# k = 5
+genes_up <- c("MS4A1", "H3F3A", "KRT18", "PGR", "EZH2",
+                 "KRT19", "KRT8", "TWIST1", "CD68", "ACTA2", "CASP3")
+genes_down <- c("PTPRC", "SNAI2", "CD3E", "KRT5", "CD44",
+                   "FN1", "KRT7", "VIM", "MYC", "KRT14")
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+# # === 打印过滤后的 Term 名称，方便手动挑选 ===
+# cat("\n✅ GO Up filtered terms:\n", paste(enrich_go_up_filter$Term, collapse = ", "), "\n")
+# cat("\n✅ GO Down filtered terms:\n", paste(enrich_go_down_filter$Term, collapse = ", "), "\n")
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选定 3 个（排除 Staphylococcus aureus infection）
+kegg_up_keep <- c(
+  "Estrogen signaling pathway",
+  "Proteoglycans in cancer",
+  "Breast cancer"   # ✅ 补充一个相关通路
+)
+
+# Down-regulated KEGG 选定 7 个（排除 Primary immunodeficiency，补足 7 个）
+kegg_down_keep <- c(
+  # "Proteoglycans in cancer",
+  "ECM-receptor interaction",
+  "Focal adhesion",
+  "ErbB signaling pathway",
+  "Pathways in cancer",
+  "PI3K-Akt signaling pathway"
+  # "Colorectal cancer"   # ✅ 新补一个癌症相关的
+)
+
+# 过滤保留的 term
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork5.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork5_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+```
+
+
+k=6
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline 
+####
+
+## input genes name vector          ****
+
+# k = 6
+genes_up <- c("MS4A1", "H3F3A", "KRT18", "ACTA2")
+genes_down <- c("PTPRC", "SNAI2", "CD3E", "EGFR", "VWF",
+                   "VIM", "MYC", "KRT14")
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+# # === 打印过滤后的 Term 名称，方便手动挑选 ===
+# cat("\n✅ GO Up filtered terms:\n", paste(enrich_go_up_filter$Term, collapse = ", "), "\n")
+# cat("\n✅ GO Down filtered terms:\n", paste(enrich_go_down_filter$Term, collapse = ", "), "\n")
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选择 3 个（排除 Staphylococcus aureus infection）
+kegg_up_keep <- c(
+  "Hematopoietic cell lineage",
+  "Estrogen signaling pathway",
+  "Proteoglycans in cancer"   # ✅ 补充一个癌症相关的
+)
+
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+# Down-regulated KEGG 选择 7 个（保留癌症/信号通路相关）
+kegg_down_keep <- c(
+  "ECM-receptor interaction",
+  "Focal adhesion",
+  "ErbB signaling pathway",
+  "Pathways in cancer",
+  "Breast cancer",
+  "PI3K-Akt signaling pathway",
+  "Adherens junction"
+)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork6.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork6_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+```
+
+
+k=7
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline 
+####
+
+## input genes name vector          ****
+
+# k = 7
+genes_up <- c("EZH2", "KRT19", "KRT8", "GATA3", "ERBB2", "ESR1")
+genes_down <- c("CD44", "FN1", "KRT7", "MKI67")
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+# # === 打印过滤后的 Term 名称，方便手动挑选 ===
+# cat("\n✅ GO Up filtered terms:\n", paste(enrich_go_up_filter$Term, collapse = ", "), "\n")
+# cat("\n✅ GO Down filtered terms:\n", paste(enrich_go_down_filter$Term, collapse = ", "), "\n")
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选择 5 个（保持不变）
+kegg_up_keep <- c(
+  "Estrogen signaling pathway",
+  "Breast cancer",
+  "Proteoglycans in cancer",
+  "Pathways in cancer",
+  "ErbB signaling pathway"
+)
+
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+# Down-regulated KEGG 选择 5 个（排除 HPV infection → 替换为 Adherens junction）
+kegg_down_keep <- c(
+  "ECM-receptor interaction",
+  "Focal adhesion",
+  "PI3K-Akt signaling pathway",
+  "Hematopoietic cell lineage",
+  "Adherens junction"   # ✅ 替换掉 Human papillomavirus infection
+)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork7.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork7_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+```
+
+
+edge & node
+```{r}
+# library(dplyr)
+# library(tidyr)
+# library(purrr)
+
+# # 你的 RDS 路径（跳过4）
+# rds_dir <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/"
+# sub_ids <- c(1,2,3,5,6,7)
+# rds_files <- paste0(rds_dir, "subnetwork", sub_ids, "_res.RDS")
+# 
+# # 读取并拼接成 df_all
+# df_list <- map2(rds_files, sub_ids, ~{
+#   df <- readRDS(.x)
+#   # 只保留 KEGG
+#   df <- df %>% filter(type == "KEGG")
+#   # 增加 subnetwork 标注
+#   df$subnetwork <- paste0("subnetwork", .y)
+#   df
+# })
+# 
+# df_all <- bind_rows(df_list)
+# 
+# # 去重：同一个 Term 只保留 1 条
+# df_unique <- df_all %>% distinct(Term, .keep_all = TRUE)
+# 
+# cat("✅ 读取完成: df_all =", nrow(df_all), "行; df_unique =", nrow(df_unique), "行\n")
+# 
+# # ========= 生成 Cytoscape Edges =========
+# ## 1️⃣ subnetwork → term edges
+# edges_sub2term <- df_unique %>%
+#   select(Source = subnetwork, Target = Term) %>%
+#   mutate(Interaction = "contains")
+# 
+# ## 2️⃣ term → gene edges
+# edges_term2gene <- df_unique %>%
+#   separate_rows(Genes, sep = ";") %>%
+#   select(Source = Term, Target = Genes) %>%
+#   mutate(Interaction = "enriched_with")
+# 
+# ## 合并所有 edges
+# edges_all <- bind_rows(edges_sub2term, edges_term2gene)
+# 
+# # ========= 生成 Cytoscape Nodes =========
+# ## Subnetwork 节点
+# nodes_subnet <- df_unique %>%
+#   distinct(Node = subnetwork) %>%
+#   mutate(Type = "subnetwork", Status = NA)
+# 
+# ## Term 节点
+# nodes_term <- df_unique %>%
+#   distinct(Node = Term, Status = status) %>%
+#   mutate(Type = "term")
+# 
+# ## Gene 节点
+# nodes_gene <- df_unique %>%
+#   separate_rows(Genes, sep = ";") %>%
+#   distinct(Node = Genes) %>%
+#   mutate(Type = "gene", Status = NA)
+# 
+# ## 合并所有节点
+# nodes_all <- bind_rows(nodes_subnet, nodes_term, nodes_gene)
+# 
+# # ========= 保存 =========
+# write.csv(edges_all, "edges_for_cytoscape.csv", row.names = FALSE)
+# write.csv(nodes_all, "nodes_for_cytoscape.csv", row.names = FALSE)
+# 
+# # 去掉引号保存成更干净的版本
+# readr::write_csv(edges_all, "edges_for_cytoscape_clean.csv")
+# readr::write_csv(nodes_all, "nodes_for_cytoscape_clean.csv")
+# 
+# cat("✅ Done! edges_for_cytoscape.csv & nodes_for_cytoscape.csv 已生成\n")
+library(dplyr)
+library(tidyr)
+library(purrr)
+
+# === 1. 读取6个subnetwork RDS（跳过4）
+rds_dir <- "C:/Users/17790/Desktop/BSNMANi/Smoothie-main/"
+sub_ids <- c(1,2,3,5,6,7)
+rds_files <- paste0(rds_dir, "subnetwork", sub_ids, "_res.RDS")
+
+df_list <- map2(rds_files, sub_ids, ~{
+  df <- readRDS(.x)
+  df <- df %>% filter(type == "KEGG")  # ✅ 只保留 KEGG
+  df$subnetwork <- paste0("subnetwork", .y)  # ✅ 标记来源
+  df
+})
+df_all <- bind_rows(df_list)
+
+# === 2. 按 Term 去重，保留一个
+df_unique <- df_all %>% distinct(Term, .keep_all = TRUE)
+
+# === 3. 生成 Pathway → Gene edges (固定 Value=1, Direction=0)
+edges_pathway2gene <- df_unique %>%
+  separate_rows(Genes, sep = ";") %>%
+  transmute(
+    Source = Term,
+    Target = Genes,
+    Value = 1,
+    Direction = 0
+  )
+
+# === 4. 生成 Subnetwork → Pathway edges (Value=CombinedScore, Direction=上下调模式)
+edges_subnetwork2pathway <- df_unique %>%
+  transmute(
+    Source = subnetwork,
+    Target = Term,
+    Value = Combined.Score,  # 用富集分数或 pvalue 转换
+    Direction = case_when(
+      status == "activated" ~ 1,
+      status == "suppressed" ~ -1,
+      TRUE ~ 0
+    )
+  )
+
+# === 5. 合并成最终 Edge
+edges_all <- bind_rows(edges_pathway2gene, edges_subnetwork2pathway)
+
+# === 6. Node 信息（不变，还是四列）
+nodes_network <- df_unique %>%
+  distinct(Node = subnetwork) %>%
+  mutate(Type = "network", Expression = 200, Pattern = 0)
+
+nodes_pathway <- df_unique %>%
+  distinct(Node = Term, .keep_all = TRUE) %>%
+  mutate(Type = "pathway",
+         Expression = 200,
+         Pattern = case_when(
+           status == "suppressed" ~ -1,
+           status == "activated" ~ 1,
+           TRUE ~ 0
+         )) %>%
+  select(Node, Type, Expression, Pattern)
+
+nodes_gene <- df_unique %>%
+  separate_rows(Genes, sep = ";") %>%
+  distinct(Node = Genes) %>%
+  mutate(Type = "gene", Expression = 200, Pattern = 0)
+
+nodes_all <- bind_rows(nodes_network, nodes_pathway, nodes_gene)
+
+# === 7. 保存
+write.table(edges_all, "final_edges_for_cytoscape.txt",
+            sep = "\t", quote = FALSE, row.names = FALSE, col.names = TRUE)
+
+write.table(nodes_all, "final_nodes_for_cytoscape.txt",
+            sep = "\t", quote = FALSE, row.names = FALSE, col.names = TRUE)
+
+cat("✅ Done! 边和节点文件已生成，Edge 完全匹配示例格式\n")
+
+
+```
+
+final version q=2
+```{r}
+#############################
+## Smoothie downstream bioinformatics analysis (q_val=4)
+#############################
+
+####
+# packages preparation
+####
+rm(list = ls())
+library(enrichR)
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+####
+# enrich analysis Pipeline 
+####
+
+## input genes name vector          ****
+
+genes_up <- c("EZH2", "H3F3A", "KRT18", "CASP3", "KRT8", "GATA3", 
+                 "ERBB2", "PGR", "TWIST1", "KRT19", "MS4A1", "ESR1")
+
+genes_down <- c("CA9", "MKI67", "SNAI2", "EGFR", "CD44", 
+                   "KRT7", "KRT14", "KRT5")
+
+
+
+dbs = c("KEGG_2021_Human","GO_Biological_Process_2025")
+enrich_up = enrichr(genes_up, dbs)
+enrich_down = enrichr(genes_down, dbs)
+
+##  KEGG and GO result
+enrich_kegg_up = enrich_up$KEGG_2021_Human
+enrich_kegg_down = enrich_down$KEGG_2021_Human
+enrich_go_up = enrich_up$GO_Biological_Process_2025
+enrich_go_down = enrich_down$GO_Biological_Process_2025
+
+## filter by padj < 0.1
+enrich_kegg_up_filter = enrich_kegg_up[enrich_kegg_up$Adjusted.P.value < 0.1, ]
+enrich_kegg_down_filter = enrich_kegg_down[enrich_kegg_down$Adjusted.P.value < 0.1, ]
+enrich_go_up_filter = enrich_go_up[enrich_go_up$Adjusted.P.value < 0.1, ]
+enrich_go_down_filter = enrich_go_down[enrich_go_down$Adjusted.P.value < 0.1, ]
+
+## add count column
+enrich_kegg_up_filter$count = as.numeric(sub("/.*", "", enrich_kegg_up_filter$Overlap))
+enrich_kegg_down_filter$count = as.numeric(sub("/.*", "", enrich_kegg_down_filter$Overlap))
+enrich_go_up_filter$count = as.numeric(sub("/.*", "", enrich_go_up_filter$Overlap))
+enrich_go_down_filter$count = as.numeric(sub("/.*", "", enrich_go_down_filter$Overlap))
+
+# # === 打印过滤后的 Term 名称，方便手动挑选 ===
+# cat("\n✅ GO Up filtered terms:\n", paste(enrich_go_up_filter$Term, collapse = ", "), "\n")
+# cat("\n✅ GO Down filtered terms:\n", paste(enrich_go_down_filter$Term, collapse = ", "), "\n")
+
+## ==== GO 还是 topN 自动筛选 ====
+topN <- 5
+go_up_final <- enrich_go_up_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+go_down_final <- enrich_go_down_filter %>%
+  filter(Adjusted.P.value < 0.05) %>%
+  arrange(Adjusted.P.value, desc(count)) %>%
+  head(topN)
+
+## ==== KEGG 人工固定 5 个乳腺癌相关 ====
+
+# Up-regulated KEGG 选择 5 个（保持不变）
+kegg_up_keep <- c(
+  "Estrogen signaling pathway",
+  "Breast cancer",
+  "Proteoglycans in cancer",
+  "MicroRNAs in cancer",
+  "Pathways in cancer"
+)
+
+kegg_up_final <- enrich_kegg_up_filter %>%
+  filter(Term %in% kegg_up_keep)
+
+# Down-regulated KEGG 选择 5 个（排除 HPV infection → 替换为 Adherens junction）
+kegg_down_keep <- c(
+  "ECM-receptor interaction",
+  "Focal adhesion",
+  "PI3K-Akt signaling pathway",
+  "Hematopoietic cell lineage",
+  "Adherens junction"   # ✅ 替换掉 Human papillomavirus infection
+)
+
+kegg_down_final <- enrich_kegg_down_filter %>%
+  filter(Term %in% kegg_down_keep)
+
+
+###############
+## heatmap pipeline
+###############
+
+## add meta info
+go_up_final$type <- "GO"
+go_down_final$type <- "GO"
+kegg_up_final$type <- "KEGG"
+kegg_down_final$type <- "KEGG"
+
+go_up_final$status <- "activated"
+go_down_final$status <- "suppressed"
+kegg_up_final$status <- "activated"
+kegg_down_final$status <- "suppressed"
+
+## 合并成一个总表
+all_df <- bind_rows(go_up_final, go_down_final, kegg_up_final, kegg_down_final)
+
+all_df <- all_df %>%
+  rename(Term = Term, GeneRatio = Overlap, padj = Adjusted.P.value) %>%
+  separate(GeneRatio, into = c("Count", "Total"), sep = "/", convert = TRUE) %>%
+  mutate(GeneRatio_numeric = Count / Total)
+
+# 开始绘图
+final_plot = ggplot(all_df, aes(x = GeneRatio_numeric, y = Term)) +
+  geom_point(aes(size = count, color = padj)) +
+  scale_color_gradient(low = "red", high = "blue", name = "p.adjust") +
+  scale_size_continuous(name = "Gene Count") +
+  facet_grid(type ~ status, scales = "free") +
+  theme_bw() +
+  theme(
+    strip.text = element_text(size = 12),
+    axis.text.y = element_text(size = 10),
+    axis.text.x = element_text(size = 10),
+    panel.spacing = unit(1.5, "lines"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) +
+  labs(
+    title = "GSEA Enrichment: GO and KEGG Terms by Activation Status",
+    x = "Gene Ratio", y = NULL
+  )
+
+setwd("C:/Users/17790/Desktop/BSNMANi/Smoothie-main/bubbleplot")
+
+ggsave("subnetwork7.png", plot = final_plot, width = 10, height = 6, dpi = 600)
+saveRDS(all_df, file = "subnetwork7_res.RDS")
+
+cat("✅ Bubble plot + filtered KEGG/GO terms saved!\n")
+```
+
+
+
